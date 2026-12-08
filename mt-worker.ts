@@ -1,6 +1,6 @@
 // The background worker: `init` starts the sleep-time sweeps on a timer, `destroy` stops them, and `worker` (GET /api/memory/worker)
 // answers their status. Core ran the same sweeps as an extension job (src/extensions/memory-consolidation) and put the status in
-// /api/health; a plugin has no health hook, so the status is a route. The suggestion queue (mt-queue.ts) lives in this module graph,
+// /api/health; the same status is a route (GET /worker) and, since SDK 0.2.5, a host.health contribution (`plugins.memory-tiers`). The suggestion queue (mt-queue.ts) lives in this module graph,
 // the same one the review routes read, so a suggestion queued here is listed there. Off unless ORACLE_CONSOLIDATION_WORKER=1 or
 // ORACLE_CONSOLIDATION_LLM=1 (or the plugin config `worker` / `llm`), exactly as before. The queue is process memory: a reload empties it.
 import type { PluginHost } from './plugin-sdk.d.ts';
@@ -56,7 +56,20 @@ export function stopWorker(): void {
 
 export const isWorkerRunning = (): boolean => running !== null;
 
-export async function init(ctx: { host: PluginHost; config: Record<string, unknown> }): Promise<void> { startWorker(ctx.host, ctx.config); }
+/** What `/api/health` shows under `plugins.memory-tiers`: the GET /worker body plus a status word. Fast, no I/O: process memory only. */
+export function workerHealth(config: Record<string, unknown> = lastConfig, env: Env = process.env) {
+  const body = { ...sleepStatus(env, config), running: isWorkerRunning() };
+  // degraded = switched on but its timer is not running. Off by choice is ok. `lastError` is reported as it is but does not set the word:
+  // the status keeps the last error until a reload (it is not cleared by a later good sweep), so it would read degraded for good.
+  const status = body.enabled && !body.running ? 'degraded' : 'ok';
+  return { status, ...body };
+}
+
+export async function init(ctx: { host: PluginHost; config: Record<string, unknown> }): Promise<void> {
+  lastConfig = ctx.config;
+  ctx.host.health?.contribute(() => workerHealth()); // first, so a worker that fails to start still reports itself; core drops it when this runtime stops
+  startWorker(ctx.host, ctx.config);
+}
 export async function destroy(): Promise<void> { stopWorker(); }
 
 /** GET /api/memory/worker: the status the core health block `memory.consolidationWorker` used to carry. */

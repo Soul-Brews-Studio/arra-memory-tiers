@@ -59,6 +59,8 @@ export type Fakes = {
   /** host.llm: `available` and what ask answers. */
   llm?: { available: boolean; ask?: (prompt: any, opts?: { signal?: AbortSignal }) => Promise<unknown> };
   readOnlyDb?: boolean;
+  /** host.health: the function the plugin contributed lands in `health.fn`. */
+  health?: { fn?: () => unknown };
 };
 
 export function fakeHost(db: Database | null, o: Fakes = {}): PluginHost {
@@ -84,6 +86,7 @@ export function fakeHost(db: Database | null, o: Fakes = {}): PluginHost {
       connect: async (model) => v.store(model ?? 'bge-m3'),
     } satisfies HostVector;
   }
+  if (o.health) { const h = o.health; host.health = { contribute: (fn) => { h.fn = fn; return () => { if (h.fn === fn) h.fn = undefined; }; } }; }
   if (o.llm) host.llm = { available: () => o.llm!.available, ask: async (prompt, opts) => o.llm!.ask!(prompt, opts) };
   if (o.entities) host.entities = { signals: async (ids, q, opts) => o.entities!(ids, q, opts), boost: async (h) => h };
   if (o.supersede || o.bumpUsage) {

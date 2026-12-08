@@ -1,12 +1,12 @@
 {
   "name": "memory-tiers",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Memory tiers: save, recall, tiers, salience, fanout search, close-out, morning tape and the consolidation review (/api/memory/*). Owns oracle_memories (adopted from core, rows stay). The sleep-time consolidation workers start in init and stop in destroy. Everything of arra's it uses comes through ctx.host.",
   "entry": "./index.ts",
   "tier": "standard",
-  "sdk": "^0.2.3",
+  "sdk": "^0.2.5",
   "host": {
-    "needs": ["db", "tenant", "vector", "entities", "audit", "llm", "documents.supersede", "documents.bumpUsage"],
+    "needs": ["db", "tenant", "vector", "entities", "audit", "llm", "documents.supersede", "documents.bumpUsage", "health"],
     "write": ["db", "vector"]
   },
   "lifecycle": {"init": "init", "destroy": "destroy"},

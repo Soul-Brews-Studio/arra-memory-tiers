@@ -3,7 +3,7 @@
 // `ctx.host` (host.db, tenant, vector, entities, audit, documents). Only the embedding backend is a test's. Skips without an arra checkout.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import * as plugin from '../index.ts';
-import { SKIP } from './core.ts';
+import { SKIP, core } from './core.ts';
 import { manifest } from './harness.ts';
 import { hits, seedDocuments, seedMemories } from './seed.ts';
 import { startRealApp } from './real-app.ts';
@@ -29,9 +29,9 @@ describe('plugin.json against index.ts', () => {
   });
 
   test('name, tier, the adopted table, the host block, the measured timeouts; no MCP tool, no page, no menu (the pages stay in core)', () => {
-    expect(manifest).toMatchObject({ name: 'memory-tiers', tier: 'standard', entry: './index.ts', sdk: '^0.2.3' });
+    expect(manifest).toMatchObject({ name: 'memory-tiers', tier: 'standard', entry: './index.ts', sdk: '^0.2.5' });
     expect(manifest.db).toEqual({ migrations: './migrations', tables: ['oracle_memories'], adopts: ['oracle_memories'] });
-    expect(manifest.host).toEqual({ needs: ['db', 'tenant', 'vector', 'entities', 'audit', 'llm', 'documents.supersede', 'documents.bumpUsage'], write: ['db', 'vector'] });
+    expect(manifest.host).toEqual({ needs: ['db', 'tenant', 'vector', 'entities', 'audit', 'llm', 'documents.supersede', 'documents.bumpUsage', 'health'], write: ['db', 'vector'] });
     const timeouts = Object.fromEntries(manifest.apiRoutes.filter((r: any) => r.timeoutMs).map((r: any) => [r.path, r.timeoutMs]));
     expect(timeouts).toEqual({
       '/api/memory/fanout': 30000, '/api/memory/search': 15000, '/api/memory/consolidation/pending': 15000, '/api/memory/consolidation/suggestions': 15000,
@@ -115,6 +115,14 @@ describe.skipIf(SKIP)('through arra\'s loader and host', () => {
     const r = await app.ask('/api/memory/worker');
     expect(r.status).toBe(200);
     expect(r.body.worker).toMatchObject({ enabled: false, running: false, queueSize: 0 });
+  });
+
+  test('the worker status is in arra\'s /api/health section for this plugin (host.health, SDK 0.2.5): the GET /worker body plus a status word', async () => {
+    const { readPluginHealth } = await core('src/plugins/sdk/health.ts');
+    const health = (await readPluginHealth())['memory-tiers'];
+    expect(health).toMatchObject({ status: 'ok', enabled: false, running: false, queueSize: 0, llm: { enabled: false } });
+    const { status, ...rest } = JSON.parse(JSON.stringify(health));
+    expect(rest).toEqual((await app.ask('/api/memory/worker')).body.worker);
   });
 
   test('fanout bumps the usage of the documents it returned (host.documents.bumpUsage), after the answer', async () => {

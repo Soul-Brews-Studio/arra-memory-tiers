@@ -7,7 +7,7 @@ Do the steps in order; each box is one change. The Studio pages are NOT in this 
 
 Plugin 0.3.0, SDK `^0.2.3`. Ports from `ctx.host`; `mt-guard.ts`, `mt-tenant.ts` and the own database handle are gone; timeouts in `plugin.json`; core's answers recorded in `tests/golden/`; the sleep vector and LLM passes started in `init`, stopped in `destroy` (`host.vector` `queryById` from SDK 0.2.3, `host.llm`), status on `GET /api/memory/worker` (there is no health hook); arra removed the cluster (RETIRED rows, `src/catalog/moved.ts`). The never-wired live half of the consolidation workers (`runConsolidationWorker` with `dryRun: false`, `createConsolidationWorker`, `consolidation-llm.ts`, `fact-curation.ts`) and `memory-consolidation.ts` were retired, not moved (no caller; drizzle writes). The checklist below is the plan as written before the work; boxes are not ticked, the status line above and the RETIRED rows are the record.
 
-Still open: the Studio pages stay in arra (port as bundles after #3134); an `arra-plugins` index entry and tag; `host.health.contribute` (so the worker status could be in `/api/health` again).
+Still open: the Studio pages stay in arra (port as bundles after #3134); an `arra-plugins` index entry and tag. Done 2026-12-08: the worker status is in `/api/health` under `plugins.memory-tiers` (`host.health`, SDK `^0.2.5`, plugin 0.3.1).
 
 ## 0. Blockers before core drops its routes
 
