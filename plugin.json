@@ -1,6 +1,6 @@
 {
   "name": "memory-tiers",
-  "version": "26.12.8-alpha.1436",
+  "version": "26.12.8-alpha.1518",
   "description": "Memory tiers: save, recall, tiers, salience, fanout search, close-out, morning tape and the consolidation review (/api/memory/*), with its two Studio pages (/memory and /memory/consolidation). Owns oracle_memories (adopted from core, rows stay). The sleep-time consolidation workers start in init and stop in destroy. Everything of arra's it uses comes through ctx.host.",
   "entry": "./index.ts",
   "tier": "standard",
