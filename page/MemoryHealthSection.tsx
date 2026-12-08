@@ -42,19 +42,19 @@ export function MemoryHealthSection({ api }: { api: ApiUrl }) {
   }
 
   return (
-    <section className="grid min-w-0 gap-4" aria-labelledby="memory-health-search-title">
+    <section className="mem:grid mem:min-w-0 mem:gap-4" aria-labelledby="memory-health-search-title">
       <div>
         <SectionTitle eyebrow="memory search" title="Memory health">
           Inspect heat-score, last-recalled and recall counts from memory search results.
         </SectionTitle>
-        <form aria-label="Memory health search form" role="search" className="flex flex-col gap-2 sm:flex-row" onSubmit={submit}>
-          <input aria-label="Memory search query" className={`${UI.input} flex-1`} placeholder="Search memory health…" type="search"
+        <form aria-label="Memory health search form" role="search" className="mem:flex mem:flex-col mem:gap-2 mem:sm:flex-row" onSubmit={submit}>
+          <input aria-label="Memory search query" className={`${UI.input} mem:flex-1`} placeholder="Search memory health…" type="search"
             value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
           <button className={UI.btnPrimary} disabled={state === 'loading' || !query.trim()} type="submit">
             {state === 'loading' ? 'Inspecting…' : 'Inspect health'}
           </button>
         </form>
-        <p className="mt-2 text-xs font-mono text-white/40">{memoryHealthStatus(state, routeQuery.trim(), results.length)}</p>
+        <p className="mem:mt-2 mem:text-xs mem:font-mono mem:text-white/40">{memoryHealthStatus(state, routeQuery.trim(), results.length)}</p>
       </div>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       <MemoryHealthPanel results={results} ready={state === 'ready'} />

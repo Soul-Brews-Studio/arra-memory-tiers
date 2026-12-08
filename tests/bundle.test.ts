@@ -1,10 +1,10 @@
 // The committed page bundle is what build.ts makes from page/ now (nobody edited the .mjs by hand, nobody forgot to rebuild),
 // and it leaves the Studio's modules external: a bundle that inlines its own React breaks hooks silently on the Studio.
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build } from '../build.ts';
+import { build, PREFIX } from '../build.ts';
 import { root } from './core.ts';
 
 const manifest = JSON.parse(readFileSync(join(root, 'plugin.json'), 'utf8'));
@@ -28,9 +28,31 @@ describe('the Memory pages bundle', () => {
 
   test('the stylesheet holds the utilities the pages use, in Tailwind\'s layers, and no reset', () => {
     const css = readFileSync(join(root, 'memory.page.css'), 'utf8');
-    for (const rule of ['.border-white\\/\\[0\\.08\\]', '.text-emerald-300', '.bg-red-400\\/10', '.font-mono']) expect(css).toContain(rule);
+    for (const rule of ['.mem\\:border-white\\/\\[0\\.08\\]', '.mem\\:text-emerald-300', '.mem\\:bg-red-400\\/10', '.mem\\:font-mono']) expect(css).toContain(rule);
     expect(css).toContain('@layer utilities');
     expect(css).not.toContain('@layer base');
+  });
+
+  // Regression: an unprefixed `.flex` in this sheet, linked after the Studio's CSS, beat the Studio's `lg:hidden` on its header's
+  // phone cluster, so the page drew a second "live" pill and a "Menu" button over the header (`.hidden`, `.grid`, ... did the same).
+  test('defines no class that is not prefixed, so it cannot override the Studio\'s own utilities', () => {
+    const css = readFileSync(join(root, 'memory.page.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const classes = [...css.matchAll(/\.((?:\\.|[\w-])+)(?=[\s,{:.>+~[)]|$)/gm)].map((m) => m[1]!).filter((name) => /^[a-z]/i.test(name));
+    expect(classes.length).toBeGreaterThan(20);
+    expect(classes.filter((name) => !name.startsWith(`${PREFIX}\\:`))).toEqual([]);
+    expect(css).not.toMatch(/\.(flex|hidden|grid|block|inline-flex|lg\\:hidden)\s*\{/);
+  });
+
+  test('every utility written in page/ carries the prefix (an unprefixed one would be silently unstyled)', () => {
+    const bare: string[] = [];
+    for (const file of readdirSync(join(root, 'page')).filter((f) => f.endsWith('.tsx'))) {
+      const src = readFileSync(join(root, 'page', file), 'utf8');
+      for (const m of src.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
+        const text = (m[1] ?? m[2] ?? '').replace(/\$\{[^}]*\}/g, ' ');
+        for (const token of text.split(/\s+/).filter(Boolean)) if (!token.startsWith(`${PREFIX}:`)) bare.push(`${file}: ${token}`);
+      }
+    }
+    expect(bare).toEqual([]);
   });
 
   test('plugin.json names both pages, the one bundle and its CSS, and the Tiers tab at the old path and label', () => {

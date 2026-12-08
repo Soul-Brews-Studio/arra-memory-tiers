@@ -73,16 +73,16 @@ export function MemoryConsolidation({ host, client, initialSuggestions }: {
         subtitle="Approve only when the suggested document is the better current source — approving supersedes the original."
         actions={<Link to="/memory" className={ghostButtonClass}>Memory dashboard</Link>}
       />
-      <div className="grid min-w-0 gap-4">
+      <div className="mem:grid mem:min-w-0 mem:gap-4">
         <QueueSummary {...summary} />
-        {notice ? <p role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm font-mono text-emerald-300">{notice}</p> : null}
+        {notice ? <p role="status" className="mem:rounded-xl mem:border mem:border-emerald-400/30 mem:bg-emerald-400/10 mem:px-4 mem:py-3 mem:text-sm mem:font-mono mem:text-emerald-300">{notice}</p> : null}
         {error && state !== 'error' ? <ErrorNote>{error}</ErrorNote> : null}
-        {state === 'loading' ? <p className="text-sm font-mono text-white/30">Loading pending memory consolidation suggestions…</p> : null}
+        {state === 'loading' ? <p className="mem:text-sm mem:font-mono mem:text-white/30">Loading pending memory consolidation suggestions…</p> : null}
         {state === 'error' ? <EmptyState title="Consolidation queue unavailable">{error}</EmptyState> : null}
         {state === 'ready' && !items.length ? (
           <EmptyState title="No pending reviews">Memory consolidation has no supersede suggestions awaiting human review.</EmptyState>
         ) : null}
-        <section className="grid gap-3" aria-label="Pending supersede suggestions">
+        <section className="mem:grid mem:gap-3" aria-label="Pending supersede suggestions">
           {items.map((item) => (
             <SuggestionCard key={item.id} item={item} actions={(
               <>

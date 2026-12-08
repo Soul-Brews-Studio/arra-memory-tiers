@@ -10,6 +10,12 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = import.meta.dir;
+/**
+ * The utility prefix: every utility in page/ is written `mem:flex`, `mem:sm:flex-row`, and the sheet defines only those classes (and
+ * `--mem-*` theme variables). The Studio has its own `.flex`, `.lg\:hidden` ...; an unprefixed `.flex` here, linked after the Studio's
+ * CSS, overrode the Studio's `lg:hidden` on its header's phone cluster and drew a second "live" pill and a "Menu" button on the page.
+ */
+export const PREFIX = 'mem';
 /** Left to the host: the Studio's import map hands these its own copies (frontend/src/plugins/host-modules.ts). */
 const EXTERNAL = ['react', 'react-dom/client', 'react/jsx-runtime', 'react-router-dom', '@arra/ui'];
 
@@ -28,7 +34,7 @@ const THEME = `
 }`;
 
 export async function buildCss(): Promise<string> {
-  const source = `@layer theme, base, components, utilities;\n@import "tailwindcss/theme.css" layer(theme);\n@import "tailwindcss/utilities.css" layer(utilities);\n${THEME}`;
+  const source = `@layer theme, base, components, utilities;\n@import "tailwindcss/theme.css" layer(theme) prefix(${PREFIX});\n@import "tailwindcss/utilities.css" layer(utilities) prefix(${PREFIX});\n${THEME}`;
   const compiler = await compile(source, { base: root, onDependency: () => {} });
   const scanner = new Scanner({ sources: [{ base: join(root, 'page'), pattern: '**/*.tsx', negated: false }] });
   return compiler.build(scanner.scan());

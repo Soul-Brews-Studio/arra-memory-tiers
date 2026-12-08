@@ -6,42 +6,42 @@ import { UI } from '@arra/ui';
 export type Tone = 'accent' | 'good' | 'warn' | 'bad' | 'muted';
 
 const chipTones: Record<Tone, string> = {
-  accent: 'border-[#64b5f6]/30 bg-[#64b5f6]/10 text-[#64b5f6]',
-  good: 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300',
-  warn: 'border-amber-400/30 bg-amber-400/10 text-amber-300',
-  bad: 'border-red-400/30 bg-red-400/10 text-red-300',
-  muted: 'border-white/[0.08] bg-white/[0.03] text-white/50',
+  accent: 'mem:border-[#64b5f6]/30 mem:bg-[#64b5f6]/10 mem:text-[#64b5f6]',
+  good: 'mem:border-emerald-400/30 mem:bg-emerald-400/10 mem:text-emerald-300',
+  warn: 'mem:border-amber-400/30 mem:bg-amber-400/10 mem:text-amber-300',
+  bad: 'mem:border-red-400/30 mem:bg-red-400/10 mem:text-red-300',
+  muted: 'mem:border-white/[0.08] mem:bg-white/[0.03] mem:text-white/50',
 };
 
 const fillTones: Record<Tone, string> = {
-  accent: 'bg-[#64b5f6]',
-  good: 'bg-emerald-400',
-  warn: 'bg-amber-400',
-  bad: 'bg-red-400',
-  muted: 'bg-white/30',
+  accent: 'mem:bg-[#64b5f6]',
+  good: 'mem:bg-emerald-400',
+  warn: 'mem:bg-amber-400',
+  bad: 'mem:bg-red-400',
+  muted: 'mem:bg-white/30',
 };
 
-export const panelClass = 'rounded-xl border border-white/[0.08] bg-white/[0.03]';
-export const labelClass = 'text-[10px] font-mono uppercase tracking-wider text-white/40';
-export const inputClass = `${UI.input} min-w-0 font-mono`;
+export const panelClass = 'mem:rounded-xl mem:border mem:border-white/[0.08] mem:bg-white/[0.03]';
+export const labelClass = 'mem:text-[10px] mem:font-mono mem:uppercase mem:tracking-wider mem:text-white/40';
+export const inputClass = `${UI.input} mem:min-w-0 mem:font-mono`;
 export const buttonClass = UI.btnPrimary;
 export const ghostButtonClass = UI.btn;
 
 export function Chip({ tone = 'muted', children, label }: { tone?: Tone; children: ReactNode; label?: string }) {
   return (
-    <span aria-label={label} className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-mono ${chipTones[tone]}`}>
+    <span aria-label={label} className={`mem:inline-flex mem:items-center mem:rounded mem:border mem:px-1.5 mem:py-0.5 mem:text-[10px] mem:font-mono ${chipTones[tone]}`}>
       {children}
     </span>
   );
 }
 
 export function StatTile({ label, value, detail, tone = 'muted' }: { label: string; value: ReactNode; detail?: ReactNode; tone?: Tone }) {
-  const valueTone = tone === 'muted' ? 'text-white' : chipTones[tone].split(' ').at(-1);
+  const valueTone = tone === 'muted' ? 'mem:text-white' : chipTones[tone].split(' ').at(-1);
   return (
-    <div className={`${panelClass} min-w-0 px-4 py-3`}>
+    <div className={`${panelClass} mem:min-w-0 mem:px-4 mem:py-3`}>
       <div className={labelClass}>{label}</div>
-      <div className={`mt-1 text-2xl font-mono font-bold ${valueTone}`}>{value}</div>
-      {detail ? <div className="mt-0.5 truncate text-xs font-mono text-white/35">{detail}</div> : null}
+      <div className={`mem:mt-1 mem:text-2xl mem:font-mono mem:font-bold ${valueTone}`}>{value}</div>
+      {detail ? <div className="mem:mt-0.5 mem:truncate mem:text-xs mem:font-mono mem:text-white/35">{detail}</div> : null}
     </div>
   );
 }
@@ -57,10 +57,10 @@ export function MeterBar({ label, valueText, percent, tone = 'accent', descripti
   const bounded = clampPercent(percent);
   const rounded = Math.round(bounded);
   return (
-    <div className="grid min-w-0 gap-1.5">
-      <div className="flex items-center justify-between gap-3 text-xs font-mono">
-        <span id={labelId} className="text-white/45">{label}</span>
-        <span className="text-white/80">{valueText}</span>
+    <div className="mem:grid mem:min-w-0 mem:gap-1.5">
+      <div className="mem:flex mem:items-center mem:justify-between mem:gap-3 mem:text-xs mem:font-mono">
+        <span id={labelId} className="mem:text-white/45">{label}</span>
+        <span className="mem:text-white/80">{valueText}</span>
       </div>
       <div
         aria-labelledby={labelId}
@@ -68,26 +68,26 @@ export function MeterBar({ label, valueText, percent, tone = 'accent', descripti
         aria-valuemin={0}
         aria-valuenow={rounded}
         aria-valuetext={`${valueText} · ${rounded}%`}
-        className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]"
+        className="mem:h-1.5 mem:overflow-hidden mem:rounded-full mem:bg-white/[0.06]"
         role="meter"
       >
-        <div className={`h-full rounded-full ${fillTones[tone]}`} style={{ width: `${Math.max(3, bounded).toFixed(0)}%` }} />
+        <div className={`mem:h-full mem:rounded-full ${fillTones[tone]}`} style={{ width: `${Math.max(3, bounded).toFixed(0)}%` }} />
       </div>
-      {description ? <p className="text-[11px] text-white/35">{description}</p> : null}
+      {description ? <p className="mem:text-[11px] mem:text-white/35">{description}</p> : null}
     </div>
   );
 }
 
 export function SectionTitle({ eyebrow, title, children }: { eyebrow: string; title: string; children?: ReactNode }) {
   return (
-    <div className="mb-3">
+    <div className="mem:mb-3">
       <div className={labelClass}>{eyebrow}</div>
-      <h2 className="mt-1 text-base font-bold text-white">{title}</h2>
-      {children ? <p className="mt-1 text-xs text-white/45">{children}</p> : null}
+      <h2 className="mem:mt-1 mem:text-base mem:font-bold mem:text-white">{title}</h2>
+      {children ? <p className="mem:mt-1 mem:text-xs mem:text-white/45">{children}</p> : null}
     </div>
   );
 }
 
 export function ErrorNote({ children }: { children: ReactNode }) {
-  return <p role="alert" className="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm font-mono text-red-300">{children}</p>;
+  return <p role="alert" className="mem:rounded-xl mem:border mem:border-red-400/30 mem:bg-red-400/10 mem:px-4 mem:py-3 mem:text-sm mem:font-mono mem:text-red-300">{children}</p>;
 }

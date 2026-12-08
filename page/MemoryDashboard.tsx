@@ -62,17 +62,17 @@ export function MemoryDashboard({ host }: PageProps) {
         subtitle="The hand-written memory tier — separate from the document corpus; these counts do not track it."
         actions={<Link to="/memory/consolidation" className={UI.btn}>Consolidation queue</Link>}
       />
-      <div className="grid min-w-0 gap-6">
-        <form aria-label="Memory dashboard filters" className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem_auto]" onSubmit={submit}>
+      <div className="mem:grid mem:min-w-0 mem:gap-6">
+        <form aria-label="Memory dashboard filters" className="mem:grid mem:gap-2 mem:sm:grid-cols-[minmax(0,1fr)_14rem_auto]" onSubmit={submit}>
           <input aria-label="Memory dashboard query" className={UI.input} value={query} type="search"
             onChange={(event) => setQuery(event.currentTarget.value)} placeholder="Filter memories by source, title, tag…" />
-          <input aria-label="Valid-time snapshot" className={`${UI.input} [color-scheme:dark]`} value={asOf} type="datetime-local"
+          <input aria-label="Valid-time snapshot" className={`${UI.input} mem:[color-scheme:dark]`} value={asOf} type="datetime-local"
             onChange={(event) => setAsOf(event.currentTarget.value)} />
           <button className={UI.btnPrimary} disabled={state === 'loading'} type="submit">{state === 'loading' ? 'Loading…' : 'Refresh'}</button>
         </form>
         <MemoryStatsPanel stats={stats} error={statsError || undefined} />
         <MemoryDashboardContent items={items} total={total} asOf={responseAsOf} state={state} error={error} filtered={filtered} />
-        <div className="border-t border-white/[0.06] pt-6">
+        <div className="mem:border-t mem:border-white/[0.06] mem:pt-6">
           <MemoryHealthSection api={api} />
         </div>
       </div>

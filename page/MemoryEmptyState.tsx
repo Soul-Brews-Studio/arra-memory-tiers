@@ -18,11 +18,11 @@ export function MemoryEmptyState({ filtered }: { filtered: boolean }) {
       <EmptyState title="No memories yet — this is empty, not broken.">
         <p>
           Memories are written by hand. One is created by{' '}
-          <code className="font-mono text-[#64b5f6]">POST /api/v1/memory</code> or from Simple mode; nothing distils
+          <code className="mem:font-mono mem:text-[#64b5f6]">POST /api/v1/memory</code> or from Simple mode; nothing distils
           them automatically.
         </p>
-        <p className="mx-auto mt-2 max-w-xl">
-          <strong className="text-white/80">This is not the document corpus.</strong> Indexed learnings,
+        <p className="mem:mx-auto mem:mt-2 mem:max-w-xl">
+          <strong className="mem:text-white/80">This is not the document corpus.</strong> Indexed learnings,
           retrospectives and principles are a separate store — browse them under Feed or Search. A document
           count in the thousands and an empty memory tier are both normal at the same time.
         </p>
