@@ -1,0 +1,28 @@
+{
+  "name": "memory-tiers",
+  "version": "0.1.0",
+  "description": "Memory tiers: save, recall, tiers, salience, fanout search, close-out, morning tape and the consolidation review (/api/memory/*). Owns oracle_memories (adopted from core, rows stay).",
+  "entry": "./index.ts",
+  "tier": "standard",
+  "db": {
+    "migrations": "./migrations",
+    "tables": ["oracle_memories"],
+    "adopts": ["oracle_memories"]
+  },
+  "apiRoutes": [
+    { "path": "/api/memory/save", "methods": ["POST"], "handler": "save" },
+    { "path": "/api/memory/closeout", "methods": ["POST"], "handler": "closeout" },
+    { "path": "/api/memory/recall", "methods": ["GET"], "handler": "recall" },
+    { "path": "/api/memory/search", "methods": ["GET"], "handler": "search" },
+    { "path": "/api/memory/fanout", "methods": ["GET"], "handler": "fanout" },
+    { "path": "/api/memory/stats", "methods": ["GET"], "handler": "stats" },
+    { "path": "/api/memory/tiers", "methods": ["GET"], "handler": "tiers" },
+    { "path": "/api/memory/morning-tape", "methods": ["GET"], "handler": "morningTape" },
+    { "path": "/api/memory/consolidation/pending", "methods": ["GET"], "handler": "pending" },
+    { "path": "/api/memory/consolidation/suggestions", "methods": ["GET"], "handler": "pending" },
+    { "path": "/api/memory/consolidation/:id/approve", "methods": ["POST"], "handler": "approve" },
+    { "path": "/api/memory/consolidation/:id/reject", "methods": ["POST"], "handler": "reject" },
+    { "path": "/api/memory/consolidation/suggestions/:id/approve", "methods": ["POST"], "handler": "approve" },
+    { "path": "/api/memory/consolidation/suggestions/:id/reject", "methods": ["POST"], "handler": "reject" }
+  ]
+}
