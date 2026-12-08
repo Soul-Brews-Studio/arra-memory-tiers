@@ -14,7 +14,7 @@ Not done, and why (each is a missing piece, not a choice):
 
 ## 0. Blockers before core drops its routes
 
-What the plugin takes from core through `mt-host.ts` ports today, and what #3133's host (read in `/opt/tmp/arra-3110/wt-host/src/plugins/sdk/types.ts`, uncommitted at the time of writing) gives for each:
+What the plugin takes from core through `mt-host.ts` ports today, and what #3133's host (`src/plugins/sdk/types.ts` in arra) gives for each:
 
 | port (`mt-host.ts`) | core code it stands for | in the #3133 host? | to do |
 |---|---|---|---|
