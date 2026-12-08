@@ -55,11 +55,11 @@ describe('the Memory pages bundle', () => {
     expect(bare).toEqual([]);
   });
 
-  test('plugin.json names both pages, the one bundle and its CSS, and the Tiers tab at the old path and label', () => {
+  test('plugin.json names both pages under /memory/heat (core memory tiers own /memory, arra-oracle-v3#3165), one bundle, the Heat tab', () => {
     expect(manifest.pages).toEqual([
-      { path: '/memory', bundle: 'memory.page.mjs', css: 'memory.page.css' },
-      { path: '/memory/consolidation', bundle: 'memory.page.mjs', css: 'memory.page.css' },
+      { path: '/memory/heat', bundle: 'memory.page.mjs', css: 'memory.page.css' },
+      { path: '/memory/heat/consolidation', bundle: 'memory.page.mjs', css: 'memory.page.css' },
     ]);
-    expect(manifest.menu).toEqual([{ section: 'memory', label: 'Tiers', path: '/memory', order: 60 }]);
+    expect(manifest.menu).toEqual([{ section: 'memory', label: 'Heat', path: '/memory/heat', order: 60 }]);
   });
 });

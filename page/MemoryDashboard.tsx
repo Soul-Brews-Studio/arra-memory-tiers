@@ -60,7 +60,7 @@ export function MemoryDashboard({ host }: PageProps) {
       <PageHeader
         title="Memory"
         subtitle="The hand-written memory tier — separate from the document corpus; these counts do not track it."
-        actions={<Link to="/memory/consolidation" className={UI.btn}>Consolidation queue</Link>}
+        actions={<Link to="/memory/heat/consolidation" className={UI.btn}>Consolidation queue</Link>}
       />
       <div className="mem:grid mem:min-w-0 mem:gap-6">
         <form aria-label="Memory dashboard filters" className="mem:grid mem:gap-2 mem:sm:grid-cols-[minmax(0,1fr)_14rem_auto]" onSubmit={submit}>

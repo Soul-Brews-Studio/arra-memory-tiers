@@ -26,7 +26,7 @@ function message(err: unknown): string {
 }
 
 /**
- * /memory/consolidation — human review of supersede suggestions from the consolidation worker.
+ * /memory/heat/consolidation — human review of supersede suggestions from the consolidation worker.
  * Approve runs the supersede server-side and writes an audit row; reject is audited and hidden from the queue.
  */
 export function MemoryConsolidation({ host, client, initialSuggestions }: {
@@ -71,7 +71,7 @@ export function MemoryConsolidation({ host, client, initialSuggestions }: {
       <PageHeader
         title="Consolidation review queue"
         subtitle="Approve only when the suggested document is the better current source — approving supersedes the original."
-        actions={<Link to="/memory" className={ghostButtonClass}>Memory dashboard</Link>}
+        actions={<Link to="/memory/heat" className={ghostButtonClass}>Memory dashboard</Link>}
       />
       <div className="mem:grid mem:min-w-0 mem:gap-4">
         <QueueSummary {...summary} />
