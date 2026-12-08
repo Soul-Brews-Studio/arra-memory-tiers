@@ -73,3 +73,5 @@ bun install && bun build.ts   # rebuild memory.page.mjs and .css from page/ (com
 ```
 
 The loader, guard and confidence-parity tests run arra's own loader and host and need an arra checkout: `ARRA_CORE_DIR=/path/to/arra-oracle-v3 just test` (they skip without one). Files stay at 250 lines or fewer. Test doubles: `tests/fake-host.ts` (a `ctx.host` over a bun:sqlite database that refuses what arra's host refuses), `tests/replay-ports.ts` (core's recorded answers for entity signals and supersede). Server side: `index.ts`; handlers `mt-handlers.ts`, `mt-review.ts`; store `mt-store.ts`; scoring `mt-confidence.ts`, `mt-rank.ts`, `mt-salience.ts`, `mt-rerank.ts`; search `mt-fanout.ts`, `mt-vector.ts`, `mt-search.ts`; review `mt-consolidation.ts`, `mt-plan.ts`, `mt-queue.ts`; workers `mt-worker.ts` (init, destroy, GET /worker), `mt-sleep.ts`, `mt-sleep-llm.ts`, `mt-sleep-shared.ts`; the host: ports `mt-host.ts`, database `mt-db.ts`. SDK types: `plugin-sdk.d.ts` (copied from arra's `docs/sdk/`).
+
+Versioning: CalVer `yy.m.d-alpha.HMM`, `just calver` to bump.
