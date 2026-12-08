@@ -11,32 +11,35 @@ import { startRealApp } from './real-app.ts';
 describe('plugin.json against index.ts', () => {
   test('every handler an apiRoute names is an exported function, and nothing else is exported', () => {
     const names = [...new Set(manifest.apiRoutes.map((r: any) => r.handler))].sort();
-    expect(names).toEqual(['approve', 'closeout', 'fanout', 'morningTape', 'pending', 'recall', 'reject', 'save', 'search', 'stats', 'tiers']);
-    expect(Object.keys(plugin).sort()).toEqual(names as string[]);
+    expect(names).toEqual(['approve', 'closeout', 'fanout', 'morningTape', 'pending', 'recall', 'reject', 'save', 'search', 'stats', 'tiers', 'worker']);
+    expect(Object.keys(plugin).sort()).toEqual([...names, 'destroy', 'init'].sort()); // the two lifecycle handlers are exports too
+    expect(manifest.lifecycle).toEqual({ init: 'init', destroy: 'destroy' });
     expect('default' in plugin).toBe(false);
   });
 
-  test('the 14 routes are core\'s 14 (routes.gen.ts), method and path', () => {
+  test('the routes are core\'s 14 (routes.gen.ts), method and path, plus GET /worker (the worker status core kept in /api/health)', () => {
     const specs = manifest.apiRoutes.map((r: any) => `${r.methods.join(',')} ${r.path}`).sort();
     expect(specs).toEqual([
       'GET /api/memory/consolidation/pending', 'GET /api/memory/consolidation/suggestions', 'GET /api/memory/fanout', 'GET /api/memory/morning-tape',
       'GET /api/memory/recall', 'GET /api/memory/search', 'GET /api/memory/stats', 'GET /api/memory/tiers',
       'POST /api/memory/closeout', 'POST /api/memory/consolidation/:id/approve', 'POST /api/memory/consolidation/:id/reject',
       'POST /api/memory/consolidation/suggestions/:id/approve', 'POST /api/memory/consolidation/suggestions/:id/reject', 'POST /api/memory/save',
+      'GET /api/memory/worker',
     ].sort());
   });
 
   test('name, tier, the adopted table, the host block, the measured timeouts; no MCP tool, no page, no menu (the pages stay in core)', () => {
-    expect(manifest).toMatchObject({ name: 'memory-tiers', tier: 'standard', entry: './index.ts', sdk: '^0.2.2' });
+    expect(manifest).toMatchObject({ name: 'memory-tiers', tier: 'standard', entry: './index.ts', sdk: '^0.2.3' });
     expect(manifest.db).toEqual({ migrations: './migrations', tables: ['oracle_memories'], adopts: ['oracle_memories'] });
-    expect(manifest.host).toEqual({ needs: ['db', 'tenant', 'vector', 'entities', 'audit', 'documents.supersede', 'documents.bumpUsage'], write: ['db', 'vector'] });
+    expect(manifest.host).toEqual({ needs: ['db', 'tenant', 'vector', 'entities', 'audit', 'llm', 'documents.supersede', 'documents.bumpUsage'], write: ['db', 'vector'] });
     const timeouts = Object.fromEntries(manifest.apiRoutes.filter((r: any) => r.timeoutMs).map((r: any) => [r.path, r.timeoutMs]));
     expect(timeouts).toEqual({
       '/api/memory/fanout': 30000, '/api/memory/search': 15000, '/api/memory/consolidation/pending': 15000, '/api/memory/consolidation/suggestions': 15000,
       '/api/memory/consolidation/:id/approve': 15000, '/api/memory/consolidation/:id/reject': 15000,
       '/api/memory/consolidation/suggestions/:id/approve': 15000, '/api/memory/consolidation/suggestions/:id/reject': 15000,
     });
-    for (const k of ['mcpTools', 'pages', 'ui', 'menu', 'cliSubcommands', 'lifecycle']) expect(manifest[k]).toBeUndefined();
+    expect(manifest.config).toEqual({ worker: false, llm: false });
+    for (const k of ['mcpTools', 'pages', 'ui', 'menu', 'cliSubcommands']) expect(manifest[k]).toBeUndefined();
   });
 });
 
@@ -106,6 +109,12 @@ describe.skipIf(SKIP)('through arra\'s loader and host', () => {
     expect(rejected.status).toBe(200);
     expect((await app.ask('/api/memory/consolidation/pending', { headers: { 'X-Oracle-Tenant': 't1' } })).body.total).toBe(0);
     expect((await post(`/api/memory/consolidation/${id}/approve`, {})).status).toBe(404);
+  });
+
+  test('init ran the lifecycle with the real host (worker off by default) and GET /worker answers the status', async () => {
+    const r = await app.ask('/api/memory/worker');
+    expect(r.status).toBe(200);
+    expect(r.body.worker).toMatchObject({ enabled: false, running: false, queueSize: 0 });
   });
 
   test('fanout bumps the usage of the documents it returned (host.documents.bumpUsage), after the answer', async () => {

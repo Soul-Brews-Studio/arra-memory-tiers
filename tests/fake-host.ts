@@ -56,6 +56,8 @@ export type Fakes = {
   bumpUsage?: (ids: string[]) => Promise<number>;
   /** host.audit: true = write the row into audit_log as arra does. */
   audit?: boolean;
+  /** host.llm: `available` and what ask answers. */
+  llm?: { available: boolean; ask?: (prompt: any, opts?: { signal?: AbortSignal }) => Promise<unknown> };
   readOnlyDb?: boolean;
 };
 
@@ -82,6 +84,7 @@ export function fakeHost(db: Database | null, o: Fakes = {}): PluginHost {
       connect: async (model) => v.store(model ?? 'bge-m3'),
     } satisfies HostVector;
   }
+  if (o.llm) host.llm = { available: () => o.llm!.available, ask: async (prompt, opts) => o.llm!.ask!(prompt, opts) };
   if (o.entities) host.entities = { signals: async (ids, q, opts) => o.entities!(ids, q, opts), boost: async (h) => h };
   if (o.supersede || o.bumpUsage) {
     host.documents = {

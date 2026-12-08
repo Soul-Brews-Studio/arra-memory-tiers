@@ -1,6 +1,6 @@
 # arra-memory-tiers
 
-The memory store of arra as a plugin: save a memory, recall it by keyword or by meaning, watch it move between the `core`, `warm` and `cold` tiers by heat, close out a session into one, read the morning tape, and review the consolidation suggestions. Fourteen routes under `/api/memory/`, the same ones arra answers today.
+The memory store of arra as a plugin: save a memory, recall it by keyword or by meaning, watch it move between the `core`, `warm` and `cold` tiers by heat, close out a session into one, read the morning tape, and review the consolidation suggestions. Fourteen routes under `/api/memory/`, the same ones arra answered when the memory store was built in, and the sleep-time consolidation workers.
 
 ## Install
 
@@ -11,7 +11,7 @@ arra plugin install Soul-Brews-Studio/arra-memory-tiers
 
 Update: `maw plugin update memory-tiers`
 
-Needs Bun and arra with plugin SDK 0.2.2 or newer (`sdk` in `plugin.json`: an older server refuses the plugin instead of running it without the host members it needs). **Until arra's own memory routes are removed (phase B, `PHASE-B.md`), do not install it beside them**: a fixed core route wins over a plugin route, so install it with `ORACLE_DISABLE_EXTENSION=memory` to see the plugin answer.
+Needs Bun and arra with plugin SDK 0.2.3 or newer (`sdk` in `plugin.json`: an older server refuses the plugin instead of running it without the host members it needs). arra no longer ships these routes (#3149): without the plugin `/api/memory/*` answers 404 with a hint that says where to install it from. The Studio pages `/memory` and `/memory/consolidation` stay in arra and read this plugin's API.
 
 ## Quick start
 
@@ -37,6 +37,7 @@ curl -s 'http://127.0.0.1:47778/api/memory/morning-tape?format=md'
 | `GET /api/memory/morning-tape` | `limit`, `format=md` | a two-minute recovery tape, JSON or markdown |
 | `GET /api/memory/consolidation/pending` (also `/suggestions`) | `limit` | near-duplicate documents the worker would supersede |
 | `POST /api/memory/consolidation/:id/approve`, `/reject` (also under `/suggestions/:id/`) | `{ reason }` | approve supersedes and is audited; reject is audited |
+| `GET /api/memory/worker` | none | the sleep worker's status: on or off and why, last run, suggestions emitted, queue size (what arra's `/api/health` carried as `memory.consolidationWorker`) |
 
 ## Configuration
 
@@ -46,6 +47,8 @@ curl -s 'http://127.0.0.1:47778/api/memory/morning-tape?format=md'
 | `ORACLE_MEMORY_USAGE_CONFIDENCE_WEIGHT` | 0.1 | weight of usage in the confidence score, 0 to 0.1 |
 | `MEMORY_TTL_AUTOSUPERSEDE` | off | `1` or `true`: a memory past its `validTo` is marked superseded on the next read |
 | `ORACLE_RETRIEVE_DEPTH` | 100 | candidate pool of the semantic search (1 to 500) |
+| `ORACLE_CONSOLIDATION_WORKER` or plugin config `worker` | off | `1`: every 15 minutes (`ORACLE_CONSOLIDATION_WORKER_INTERVAL_MS`, 60 s to 24 h) ask the vector store for the neighbours of the 250 newest documents and queue a SUPERSEDE suggestion above `ORACLE_CONSOLIDATION_SIMILARITY_THRESHOLD` (0.95) |
+| `ORACLE_CONSOLIDATION_LLM` or plugin config `llm` | off | `1`: also ask the model about close, non-duplicate pairs (at most `ORACLE_CONSOLIDATION_LLM_CAP`, 10, per sweep). Needs `ORACLE_ASK_LLM=1` and `ORACLE_ASK_LLM_URL` on the server (`host.llm`): without them the pass says so in `GET /api/memory/worker` and does nothing; it does not switch the model on |
 
 The database, the tenant rules (`X-Oracle-Tenant`, `ORACLE_TENANT_API_KEYS`, `ORACLE_TENANT_TOKENS`), the API key / token check (`ARRA_API_KEY`, `ARRA_API_TOKEN`) and the embedder are arra's: the host answers 400 for a bad tenant header and 401 without the key before a handler of this plugin is called.
 
@@ -53,10 +56,11 @@ The database, the tenant rules (`X-Oracle-Tenant`, `ORACLE_TENANT_API_KEYS`, `OR
 
 - **The table.** `oracle_memories` (17 columns, 8 indexes) is adopted from core by `migrations/0000_adopt.sql`, written `IF NOT EXISTS`: a database that has it keeps every row. `oracle_entity_links` (6 M rows) is search's table and is never touched; fanout only reads it through a host port.
 - **Parity with core** is tested, not claimed: `tests/parity-*.test.ts` send the same requests to this plugin and compare status and body byte for byte with what arra's own routes answered (recall, save, closeout, tiers, stats, morning tape, search, fanout, the review; tenants; the audit rows; the supersede). core's answers are recorded in `tests/golden/*.json` (a sequential tape: request n of a run is entry n), so the tests run without arra; `MT_RECORD=1 ARRA_CORE_DIR=... just test` re-records them from an arra checkout that still has `src/routes/memory`.
-- **Host members used** (`host.needs` in `plugin.json`, SDK 0.2.2): `db` (read, and write to `oracle_memories` only), `tenant`, `vector` (read and write: `connect()` is core's default collection, `bge-m3` else the first), `entities` (entity-link signals for the fanout; the table stays search's), `audit` (the approve and reject rows), `documents.supersede` (approve), `documents.bumpUsage` (what a fanout that returned a document adds to its usage). Each is a port in `mt-host.ts`; a member the host does not give is a 503 naming it, never an empty 200.
+- **Host members used** (`host.needs` in `plugin.json`, SDK 0.2.3): `db` (read, and write to `oracle_memories` only), `tenant`, `vector` (read and write: `connect()` is core's default collection, `bge-m3` else the first; the sleep worker uses `queryById`), `llm` (the sleep LLM pass), `entities` (entity-link signals for the fanout; the table stays search's), `audit` (the approve and reject rows), `documents.supersede` (approve), `documents.bumpUsage` (what a fanout that returned a document adds to its usage). Each is a port in `mt-host.ts`; a member the host does not give is a 503 naming it, never an empty 200.
 - **Timeouts** (measured on a 524 k-document database): `fanout` 30 s, `search` and the four consolidation list, approve and reject routes 15 s; every other route keeps the loader's 5 s.
 - **Three deliberate differences from core.** A body arra's schema refuses answers 422 on both sides with the same `error` and `code`, but `details.message` is a short sentence here and Elysia's JSON dump there. The audit rows of approve and reject are written by `host.audit`, so `who` is `plugin:memory-tiers` and the actor (`x-actor`, else `api` or `anonymous`) is inside `what`, as it already was in core's row. The supersede and the usage bump run in the request's tenant (core's approve ran the supersede in `default` when the request had none).
-- **Not here yet.** The sleep and LLM consolidation workers (the suggestion queue is empty in this plugin: only the dry-run sweep lists suggestions), the pages (`/memory`, `/memory/consolidation`) and the `Tiers` menu row stay in arra. What blocks the workers is in `PHASE-B.md`.
+- **The workers.** `init` starts the sleep-time sweeps when they are switched on, `destroy` stops them and aborts the model call they wait for; never two sweeps at once. The suggestions are queued in process memory, in the same module graph the review routes read, so a suggestion queued by a sweep is listed by `consolidation/pending`; a plugin reload (or a restart) empties the queue, which the next sweep refills. The queue is per process: the stdio MCP server loads plugins in a process of its own and would run its own worker if the env switch is set there.
+- **Not here yet.** The pages (`/memory`, `/memory/consolidation`) and the `Tiers` menu row stay in arra, and read this plugin's API. arra's `/api/docs/json` does not list plugin routes.
 
 ## Development
 
@@ -67,4 +71,4 @@ just check      # parse every server file, validate plugin.json and the journal
 just install    # copy this checkout to ~/.arra/plugins/memory-tiers
 ```
 
-The loader, guard and confidence-parity tests run arra's own loader and host and need an arra checkout: `ARRA_CORE_DIR=/path/to/arra-oracle-v3 just test` (they skip without one). Files stay at 250 lines or fewer. Test doubles: `tests/fake-host.ts` (a `ctx.host` over a bun:sqlite database that refuses what arra's host refuses), `tests/replay-ports.ts` (core's recorded answers for entity signals and supersede). Server side: `index.ts`; handlers `mt-handlers.ts`, `mt-review.ts`; store `mt-store.ts`; scoring `mt-confidence.ts`, `mt-rank.ts`, `mt-salience.ts`, `mt-rerank.ts`; search `mt-fanout.ts`, `mt-vector.ts`, `mt-search.ts`; review `mt-consolidation.ts`, `mt-plan.ts`, `mt-queue.ts`; the host: ports `mt-host.ts`, database `mt-db.ts`. SDK types: `plugin-sdk.d.ts` (copied from arra's `docs/sdk/`).
+The loader, guard and confidence-parity tests run arra's own loader and host and need an arra checkout: `ARRA_CORE_DIR=/path/to/arra-oracle-v3 just test` (they skip without one). Files stay at 250 lines or fewer. Test doubles: `tests/fake-host.ts` (a `ctx.host` over a bun:sqlite database that refuses what arra's host refuses), `tests/replay-ports.ts` (core's recorded answers for entity signals and supersede). Server side: `index.ts`; handlers `mt-handlers.ts`, `mt-review.ts`; store `mt-store.ts`; scoring `mt-confidence.ts`, `mt-rank.ts`, `mt-salience.ts`, `mt-rerank.ts`; search `mt-fanout.ts`, `mt-vector.ts`, `mt-search.ts`; review `mt-consolidation.ts`, `mt-plan.ts`, `mt-queue.ts`; workers `mt-worker.ts` (init, destroy, GET /worker), `mt-sleep.ts`, `mt-sleep-llm.ts`, `mt-sleep-shared.ts`; the host: ports `mt-host.ts`, database `mt-db.ts`. SDK types: `plugin-sdk.d.ts` (copied from arra's `docs/sdk/`).

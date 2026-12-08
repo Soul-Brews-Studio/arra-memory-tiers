@@ -1,14 +1,20 @@
 {
   "name": "memory-tiers",
-  "version": "0.2.0",
-  "description": "Memory tiers: save, recall, tiers, salience, fanout search, close-out, morning tape and the consolidation review (/api/memory/*). Owns oracle_memories (adopted from core, rows stay). Everything of arra's it uses comes through ctx.host.",
+  "version": "0.3.0",
+  "description": "Memory tiers: save, recall, tiers, salience, fanout search, close-out, morning tape and the consolidation review (/api/memory/*). Owns oracle_memories (adopted from core, rows stay). The sleep-time consolidation workers start in init and stop in destroy. Everything of arra's it uses comes through ctx.host.",
   "entry": "./index.ts",
   "tier": "standard",
-  "sdk": "^0.2.2",
+  "sdk": "^0.2.3",
   "host": {
-    "needs": ["db", "tenant", "vector", "entities", "audit", "documents.supersede", "documents.bumpUsage"],
+    "needs": ["db", "tenant", "vector", "entities", "audit", "llm", "documents.supersede", "documents.bumpUsage"],
     "write": ["db", "vector"]
   },
+  "lifecycle": {"init": "init", "destroy": "destroy"},
+  "config": {"worker": false, "llm": false},
+  "configSchema": {"type": "object", "properties": {
+    "worker": {"type": "boolean", "default": false, "description": "Sleep-time vector pass: queue SUPERSEDE suggestions for near-duplicate documents (same as ORACLE_CONSOLIDATION_WORKER=1)"},
+    "llm": {"type": "boolean", "default": false, "description": "Sleep-time LLM pass over close pairs; needs ORACLE_ASK_LLM=1 and ORACLE_ASK_LLM_URL on the server (same as ORACLE_CONSOLIDATION_LLM=1)"}
+  }},
   "db": {
     "migrations": "./migrations",
     "tables": ["oracle_memories"],
@@ -23,6 +29,7 @@
     {"path": "/api/memory/stats", "methods": ["GET"], "handler": "stats"},
     {"path": "/api/memory/tiers", "methods": ["GET"], "handler": "tiers"},
     {"path": "/api/memory/morning-tape", "methods": ["GET"], "handler": "morningTape"},
+    {"path": "/api/memory/worker", "methods": ["GET"], "handler": "worker"},
     {"path": "/api/memory/consolidation/pending", "methods": ["GET"], "handler": "pending", "timeoutMs": 15000},
     {"path": "/api/memory/consolidation/suggestions", "methods": ["GET"], "handler": "pending", "timeoutMs": 15000},
     {"path": "/api/memory/consolidation/:id/approve", "methods": ["POST"], "handler": "approve", "timeoutMs": 15000},
