@@ -1,12 +1,10 @@
-// The memory store over oracle_memories, in plain SQL on bun:sqlite (arra core's routes/memory/store.ts runs the same statements
+// The memory store over oracle_memories, in plain SQL on host.db (arra core's routes/memory/store.ts runs the same statements
 // through drizzle; a plugin has no drizzle). A store is bound to one tenant: `undefined` reads every tenant and writes 'default',
 // exactly what currentTenantId() / tenantIdForWrite() give core when no tenant header came in.
-import type { Database } from 'bun:sqlite';
-import { openDb } from './mt-db.ts';
+import type { Db } from './mt-db.ts';
 import { parseMemoryLimit } from './mt-model.ts';
 import { memorySalience, normalizeMemoryTier, type MemoryTier } from './mt-salience.ts';
-import { activeTenant } from './mt-tenant.ts';
-import type { MemoryInput, MemoryRecord, MemoryTierSummary } from './mt-types.ts';
+import { activeTenant, type MemoryInput, type MemoryRecord, type MemoryTierSummary } from './mt-types.ts';
 
 export type { MemoryInput, MemoryRecord, MemoryTierSummary };
 type RecallOptions = { includeCold?: boolean; now?: Date; asOf?: string | number };
@@ -28,11 +26,11 @@ export const decayFromEnv = (env = process.env): MemoryDecayOptions =>
   ({ enabled: env.MEMORY_TTL_AUTOSUPERSEDE === '1' || env.MEMORY_TTL_AUTOSUPERSEDE === 'true' });
 
 export class MemoryStore {
-  constructor(private readonly database: () => Database = openDb, private readonly decay: MemoryDecayOptions = decayFromEnv(), readonly tenant?: string) {}
+  constructor(private readonly database: () => Db, private readonly decay: MemoryDecayOptions = decayFromEnv(), readonly tenant?: string) {}
 
   /** The same store, narrowed to one tenant (the request's). */
   forTenant(tenant: string | undefined): MemoryStore { return new MemoryStore(this.database, this.decay, tenant); }
-  private get db(): Database { return this.database(); }
+  private get db(): Db { return this.database(); }
 
   save(input: MemoryInput): MemoryRecord {
     const content = input.content.trim();
@@ -43,11 +41,14 @@ export class MemoryStore {
     if (validFrom && validTo && validTo <= validFrom) throw new Error('valid_to must be after valid_from');
     const isoNow = new Date(now).toISOString();
     const salience = memorySalience({ tier: input.tier, createdAt: isoNow, updatedAt: isoNow, usageCount: 0 }, new Date(now));
-    const row = this.db.prepare(`INSERT INTO oracle_memories (id, tenant_id, content, title, tags, source, valid_from, valid_to, tier, heat_score,
-      usage_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING ${COLS}`).get(
-      `mem_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`, activeTenant(this.tenant), content, input.title?.trim() || null,
+    const id = `mem_${now.toString(36)}_${crypto.randomUUID().slice(0, 8)}`;
+    this.db.prepare(`INSERT INTO oracle_memories (id, tenant_id, content, title, tags, source, valid_from, valid_to, tier, heat_score,
+      usage_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`).run(
+      id, activeTenant(this.tenant), content, input.title?.trim() || null,
       JSON.stringify(cleanTags(input.tags)), input.source?.trim() || null, validFrom ?? null, validTo ?? null,
-      salience.tier, salience.heatScore, now, now) as Row;
+      salience.tier, salience.heatScore, now, now);
+    // host.db answers a read through all/get only (it runs them with query_only on), so the row is read back rather than RETURNING.
+    const row = this.db.prepare(`SELECT ${COLS} FROM oracle_memories WHERE id = ?`).get(id) as Row;
     return memoryFromRow(row);
   }
 
@@ -99,14 +100,15 @@ export class MemoryStore {
   rebalance(now = new Date()): void {
     const where = combine(this.tenantWhere(), notSuperseded());
     const rows = this.db.prepare(`SELECT ${COLS} FROM oracle_memories ${where.sql}`).all(...where.params) as Row[];
-    for (const row of rows) this.updateSalience(row, row.usageCount, row.lastAccessedAt, now);
+    if (rows.length) this.db.transaction(() => { for (const row of rows) this.updateSalience(row, row.usageCount, row.lastAccessedAt, now); });
   }
 
   private now(): number { return this.decay.now?.() ?? Date.now(); }
   private tenantWhere(): Where | undefined { return this.tenant ? { sql: 'tenant_id = ?', params: [this.tenant] } : undefined; }
 
   private reinforceRows(rows: Row[], now = new Date(this.now())): MemoryRecord[] {
-    return rows.map((row) => this.updateSalience(row, row.usageCount + 1, now.getTime(), now));
+    if (!rows.length) return [];
+    return this.db.transaction(() => rows.map((row) => this.updateSalience(row, row.usageCount + 1, now.getTime(), now)));
   }
 
   private updateSalience(row: Row, usageCount: number, lastAccessedAt: number | null, now: Date): MemoryRecord {

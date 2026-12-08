@@ -1,12 +1,12 @@
-// Parity of the store routes: core's own answer and the plugin's, same status and same body bytes, on the same rows.
+// Parity of the store routes: core's own answer (recorded in tests/golden/parity-memory.json) and the plugin's, same status and same
+// body bytes, on the same rows. A request the tenant headers make invalid is answered by the host before a handler runs.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { SKIP } from './core.ts';
 import { makeHarness } from './harness.ts';
 import { seedMemories } from './seed.ts';
 
-describe.skipIf(SKIP)('core memory store routes vs plugin', () => {
+describe('core memory store routes vs plugin', () => {
   let h: Awaited<ReturnType<typeof makeHarness>>;
-  beforeAll(async () => { h = await makeHarness(seedMemories); });
+  beforeAll(async () => { h = await makeHarness('parity-memory', seedMemories); });
   afterAll(() => h?.stop());
 
   const same = async (path: string, init?: Parameters<typeof h.both>[1]) => {
@@ -91,8 +91,8 @@ describe.skipIf(SKIP)('core memory store routes vs plugin', () => {
     await same('/api/memory/stats', { headers: { 'X-Oracle-Tenant': 'a', 'X-Org-Id': 'b' } });
   });
 
-  test('the two databases are still equal after all of it (same writes, same counters)', () => {
+  test('the two databases are still equal after all of it (same writes, same counters): B against the rows core left in A', () => {
     const dump = (db: any) => db.query('SELECT * FROM oracle_memories ORDER BY content, created_at').all().map((r: any) => ({ ...r, id: r.id.replace(/(mem_[0-9a-z]+_)[0-9a-f]{8}/, '$1X') }));
-    expect(dump(h.dbB)).toEqual(dump(h.dbA));
+    expect(dump(h.dbB)).toEqual(h.snap('memories', dump));
   });
 });

@@ -11,11 +11,11 @@ arra plugin install Soul-Brews-Studio/arra-memory-tiers
 
 Update: `maw plugin update memory-tiers`
 
-Needs Bun. **Phase A: do not install it yet.** arra still ships these routes itself, and an installed plugin answers the same paths ahead of them; without the host API (#3133) its search and fanout cannot reach the vector store. See Notes and `PHASE-B.md`.
+Needs Bun and arra with plugin SDK 0.2.2 or newer (`sdk` in `plugin.json`: an older server refuses the plugin instead of running it without the host members it needs). **Until arra's own memory routes are removed (phase B, `PHASE-B.md`), do not install it beside them**: a fixed core route wins over a plugin route, so install it with `ORACLE_DISABLE_EXTENSION=memory` to see the plugin answer.
 
 ## Quick start
 
-Nothing to configure: the plugin opens arra's own database (`ORACLE_DB_PATH`, else `$ORACLE_DATA_DIR/oracle.db`, else `~/.arra-oracle-v2/oracle.db`) and adopts the table `oracle_memories` in place; rows stay.
+Nothing to configure: the plugin uses arra's own database through `ctx.host.db` and adopts the table `oracle_memories` in place; rows stay.
 
 ```
 curl -s -X POST 'http://127.0.0.1:47778/api/memory/save' -H 'content-type: application/json' \
@@ -42,30 +42,29 @@ curl -s 'http://127.0.0.1:47778/api/memory/morning-tape?format=md'
 
 | env | default | what |
 |---|---|---|
-| `ORACLE_DB_PATH`, `ORACLE_DATA_DIR` | `~/.arra-oracle-v2/oracle.db` | the database |
 | `ORACLE_MEMORY_FANOUT_CONFIDENCE_WEIGHT` (legacy `ARRA_MEMORY_FANOUT_CONFIDENCE_WEIGHT`) | 0.25 | share of confidence in the fanout ranking, 0 to 1 |
 | `ORACLE_MEMORY_USAGE_CONFIDENCE_WEIGHT` | 0.1 | weight of usage in the confidence score, 0 to 0.1 |
 | `MEMORY_TTL_AUTOSUPERSEDE` | off | `1` or `true`: a memory past its `validTo` is marked superseded on the next read |
 | `ORACLE_RETRIEVE_DEPTH` | 100 | candidate pool of the semantic search (1 to 500) |
-| `ARRA_API_KEY`, `ARRA_API_TOKEN` | none | when set, every route answers 401 without the key or token (arra's own rule, repeated here) |
-| `ORACLE_TENANT_API_KEYS`, `ORACLE_TENANT_TOKENS` | none | the tenant rules arra applies to every route; the plugin applies the same ones |
+
+The database, the tenant rules (`X-Oracle-Tenant`, `ORACLE_TENANT_API_KEYS`, `ORACLE_TENANT_TOKENS`), the API key / token check (`ARRA_API_KEY`, `ARRA_API_TOKEN`) and the embedder are arra's: the host answers 400 for a bad tenant header and 401 without the key before a handler of this plugin is called.
 
 ## Notes
 
 - **The table.** `oracle_memories` (17 columns, 8 indexes) is adopted from core by `migrations/0000_adopt.sql`, written `IF NOT EXISTS`: a database that has it keeps every row. `oracle_entity_links` (6 M rows) is search's table and is never touched; fanout only reads it through a host port.
-- **Parity with core** is tested, not claimed: `tests/parity-*.test.ts` send the same requests to arra's own routes and to this plugin on copies of one seeded database and compare status and body byte for byte (recall, save, closeout, tiers, stats, morning tape, search, fanout, the review; tenants; the audit rows; the supersede). They need an arra checkout (`ARRA_CORE_DIR`, default a sibling `arra-oracle-v3`) and skip without one.
-- **One known difference.** A body arra's schema refuses answers 422 on both sides with the same `error` and `code`; `details.message` is a short sentence here and Elysia's JSON dump there.
-- **Ports, phase A.** What a plugin cannot import is a port in `mt-host.ts`: the vector store, the entity signals, `supersede`, the usage bump. The default host has none, so `search` and `fanout` answer 503 naming the port, `save` reports `vector: { indexed: false, error }` (as core does when the store is down), and `approve` answers 503 and changes nothing. The tests plug in core's real code.
-- **Slow routes.** The loader stops a handler at 5,000 ms. Measured on a real 524 k-document database, `consolidation/pending` takes 0.4 s at the default limit and 2 s at `limit=1000` (what approve and reject scan for an id with `->`); `fanout` and `search` wait for the embedder. Give these `timeoutMs` once the loader has it (#3133): see `PHASE-B.md`.
-- **Not here yet.** The sleep and LLM consolidation workers, the pages (`/memory`, `/memory/consolidation`) and the `Tiers` menu row stay in arra for phase A.
+- **Parity with core** is tested, not claimed: `tests/parity-*.test.ts` send the same requests to this plugin and compare status and body byte for byte with what arra's own routes answered (recall, save, closeout, tiers, stats, morning tape, search, fanout, the review; tenants; the audit rows; the supersede). core's answers are recorded in `tests/golden/*.json` (a sequential tape: request n of a run is entry n), so the tests run without arra; `MT_RECORD=1 ARRA_CORE_DIR=... just test` re-records them from an arra checkout that still has `src/routes/memory`.
+- **Host members used** (`host.needs` in `plugin.json`, SDK 0.2.2): `db` (read, and write to `oracle_memories` only), `tenant`, `vector` (read and write: `connect()` is core's default collection, `bge-m3` else the first), `entities` (entity-link signals for the fanout; the table stays search's), `audit` (the approve and reject rows), `documents.supersede` (approve), `documents.bumpUsage` (what a fanout that returned a document adds to its usage). Each is a port in `mt-host.ts`; a member the host does not give is a 503 naming it, never an empty 200.
+- **Timeouts** (measured on a 524 k-document database): `fanout` 30 s, `search` and the four consolidation list, approve and reject routes 15 s; every other route keeps the loader's 5 s.
+- **Three deliberate differences from core.** A body arra's schema refuses answers 422 on both sides with the same `error` and `code`, but `details.message` is a short sentence here and Elysia's JSON dump there. The audit rows of approve and reject are written by `host.audit`, so `who` is `plugin:memory-tiers` and the actor (`x-actor`, else `api` or `anonymous`) is inside `what`, as it already was in core's row. The supersede and the usage bump run in the request's tenant (core's approve ran the supersede in `default` when the request had none).
+- **Not here yet.** The sleep and LLM consolidation workers (the suggestion queue is empty in this plugin: only the dry-run sweep lists suggestions), the pages (`/memory`, `/memory/consolidation`) and the `Tiers` menu row stay in arra. What blocks the workers is in `PHASE-B.md`.
 
 ## Development
 
 ```
 git clone https://github.com/Soul-Brews-Studio/arra-memory-tiers && cd arra-memory-tiers
-just test       # bun test --isolate tests/  (temp databases only; the real oracle.db is never opened)
+just test       # bun test --isolate tests/  (temp databases only; arra's real database is never opened)
 just check      # parse every server file, validate plugin.json and the journal
 just install    # copy this checkout to ~/.arra/plugins/memory-tiers
 ```
 
-Parity and loader tests need an arra checkout: `ARRA_CORE_DIR=/path/to/arra-oracle-v3 just test`. Files stay at 250 lines or fewer. Server side: `index.ts`; handlers `mt-handlers.ts`, `mt-review.ts`; store `mt-store.ts`; scoring `mt-confidence.ts`, `mt-rank.ts`, `mt-salience.ts`, `mt-rerank.ts`; search `mt-fanout.ts`, `mt-vector.ts`, `mt-search.ts`; review `mt-consolidation.ts`, `mt-plan.ts`, `mt-queue.ts`; ports `mt-host.ts`; guard and tenant `mt-guard.ts`, `mt-tenant.ts`.
+The loader, guard and confidence-parity tests run arra's own loader and host and need an arra checkout: `ARRA_CORE_DIR=/path/to/arra-oracle-v3 just test` (they skip without one). Files stay at 250 lines or fewer. Test doubles: `tests/fake-host.ts` (a `ctx.host` over a bun:sqlite database that refuses what arra's host refuses), `tests/replay-ports.ts` (core's recorded answers for entity signals and supersede). Server side: `index.ts`; handlers `mt-handlers.ts`, `mt-review.ts`; store `mt-store.ts`; scoring `mt-confidence.ts`, `mt-rank.ts`, `mt-salience.ts`, `mt-rerank.ts`; search `mt-fanout.ts`, `mt-vector.ts`, `mt-search.ts`; review `mt-consolidation.ts`, `mt-plan.ts`, `mt-queue.ts`; the host: ports `mt-host.ts`, database `mt-db.ts`. SDK types: `plugin-sdk.d.ts` (copied from arra's `docs/sdk/`).

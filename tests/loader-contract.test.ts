@@ -1,13 +1,12 @@
-// What arra's loader (src/plugins/unified-loader.ts) needs from this plugin, and what it does with it: every handler plugin.json
-// names is an export of index.ts; the db block is accepted and the table adopted in place (rows stay); the 14 paths answer
-// through the loader's own route mount with the context the loader builds. Skips without an arra checkout.
+// What arra's loader needs from this plugin, and what it does with it: every handler plugin.json names is an export of index.ts; the db
+// block is accepted and the table adopted in place (rows stay); the 14 paths answer through the loader's own route mount with the real
+// `ctx.host` (host.db, tenant, vector, entities, audit, documents). Only the embedding backend is a test's. Skips without an arra checkout.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import * as plugin from '../index.ts';
+import { SKIP } from './core.ts';
 import { manifest } from './harness.ts';
-import { SKIP, core, installInto, CORE } from './core.ts';
+import { hits, seedDocuments, seedMemories } from './seed.ts';
+import { startRealApp } from './real-app.ts';
 
 describe('plugin.json against index.ts', () => {
   test('every handler an apiRoute names is an exported function, and nothing else is exported', () => {
@@ -27,64 +26,94 @@ describe('plugin.json against index.ts', () => {
     ].sort());
   });
 
-  test('name, tier, the adopted table, no MCP tool, no page, no menu (the pages and the Tiers row stay in core in phase A)', () => {
-    expect(manifest).toMatchObject({ name: 'memory-tiers', tier: 'standard', entry: './index.ts' });
+  test('name, tier, the adopted table, the host block, the measured timeouts; no MCP tool, no page, no menu (the pages stay in core)', () => {
+    expect(manifest).toMatchObject({ name: 'memory-tiers', tier: 'standard', entry: './index.ts', sdk: '^0.2.2' });
     expect(manifest.db).toEqual({ migrations: './migrations', tables: ['oracle_memories'], adopts: ['oracle_memories'] });
+    expect(manifest.host).toEqual({ needs: ['db', 'tenant', 'vector', 'entities', 'audit', 'documents.supersede', 'documents.bumpUsage'], write: ['db', 'vector'] });
+    const timeouts = Object.fromEntries(manifest.apiRoutes.filter((r: any) => r.timeoutMs).map((r: any) => [r.path, r.timeoutMs]));
+    expect(timeouts).toEqual({
+      '/api/memory/fanout': 30000, '/api/memory/search': 15000, '/api/memory/consolidation/pending': 15000, '/api/memory/consolidation/suggestions': 15000,
+      '/api/memory/consolidation/:id/approve': 15000, '/api/memory/consolidation/:id/reject': 15000,
+      '/api/memory/consolidation/suggestions/:id/approve': 15000, '/api/memory/consolidation/suggestions/:id/reject': 15000,
+    });
     for (const k of ['mcpTools', 'pages', 'ui', 'menu', 'cliSubcommands', 'lifecycle']) expect(manifest[k]).toBeUndefined();
   });
 });
 
-describe.skipIf(SKIP)('through arra\'s loader', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mt-loader-'));
-  const saved = process.env.ORACLE_DB_PATH;
-  let app: { handle: (r: Request) => Response | Promise<Response> };
-  let sqlite: any;
-  let statuses: any[];
-  beforeAll(async () => {
-    process.env.ORACLE_DB_PATH = join(dir, 'oracle.db');
-    sqlite = (await core('src/db/index.ts')).sqlite;
-    const now = Date.now();
-    sqlite.prepare('INSERT INTO oracle_memories (id, content, tags, created_at, updated_at) VALUES (?,?,?,?,?)').run('mem_before', 'a row that was there first', '[]', now, now);
-    const { loadUnifiedPlugins } = await core('src/plugins/unified-loader.ts');
-    const { createUnifiedPluginRouteMount, createUnifiedRuntimeRef } = await core('src/plugins/runtime-routes.ts');
-    const { Elysia } = await import(join(CORE!, 'node_modules/elysia'));
-    const runtime = await loadUnifiedPlugins({ dirs: [installInto(join(dir, 'plugins'))], db: { sqlite, migrate: true }, warn: () => {} });
-    await runtime.init();
-    statuses = runtime.pluginStatuses();
-    app = new Elysia().use(createUnifiedPluginRouteMount(createUnifiedRuntimeRef(runtime)));
-  });
-  afterAll(() => { if (saved === undefined) delete process.env.ORACLE_DB_PATH; else process.env.ORACLE_DB_PATH = saved; rmSync(dir, { recursive: true, force: true }); });
-
-  const ask = async (path: string, init: RequestInit = {}) => {
-    const res = await app.handle(new Request(`http://local${path}`, { headers: { 'content-type': 'application/json' }, ...init }));
-    return { status: res.status, body: await res.json() as any };
+describe.skipIf(SKIP)('through arra\'s loader and host', () => {
+  const canned = {
+    'round trip': hits(['memory:mem_before'], () => ({ type: 'memory', memoryId: 'mem_before', tenant_id: 'default' })),
+    'consolidation duplicate': hits(['doc_a', 'doc_b'], () => ({ type: 'learning', source_file: 'x.md' })),
   };
+  let app: Awaited<ReturnType<typeof startRealApp>>;
+  beforeAll(async () => {
+    app = await startRealApp(canned as any);
+    seedMemories(app.sqlite);
+    seedDocuments(app.sqlite);
+  });
+  afterAll(() => app?.stop());
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) => app.ask(path, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } });
 
-  test('the plugin loads ok, adopts oracle_memories in place (the row stays) and owns it afterwards', () => {
-    expect(statuses).toEqual([{ name: 'memory-tiers', status: 'ok' }]);
-    expect(sqlite.prepare('SELECT table_name, plugin FROM plugin_tables WHERE table_name = ?').all('oracle_memories')).toEqual([{ table_name: 'oracle_memories', plugin: 'memory-tiers' }]);
-    expect(sqlite.prepare('SELECT id FROM oracle_memories').all()).toEqual([{ id: 'mem_before' }]);
+  test('the plugin loads ok, adopts oracle_memories in place (the rows stay) and owns it afterwards', () => {
+    expect(app.statuses).toEqual([{ name: 'memory-tiers', status: 'ok' }]);
+    expect(app.sqlite.query('SELECT table_name, plugin FROM plugin_tables WHERE table_name = ?').all('oracle_memories')).toEqual([{ table_name: 'oracle_memories', plugin: 'memory-tiers' }]);
+    expect(app.sqlite.query("SELECT count(*) AS n FROM oracle_memories WHERE id = 'mem_core1'").get()).toEqual({ n: 1 });
   });
 
-  test('POST save then GET recall, tiers, stats and morning-tape answer through the loader (params, query, body arrive)', async () => {
-    const saved = await ask('/api/memory/save', { method: 'POST', body: JSON.stringify({ content: 'loader round trip', tags: ['x'] }) });
+  test('POST save writes through host.db and indexes through host.vector; recall, tiers, stats and morning-tape answer', async () => {
+    const saved = await post('/api/memory/save', { content: 'loader round trip', tags: ['x'] });
     expect(saved.status).toBe(200);
-    expect(saved.body.memory.content).toBe('loader round trip');
-    expect(saved.body.vector.indexed).toBe(false); // phase A: no vector port, said plainly
-    const recall = await ask('/api/memory/recall?q=round%20trip');
-    expect(recall.body.items.map((i: any) => i.content)).toEqual(['loader round trip']);
-    expect((await ask('/api/memory/tiers')).body.total).toBe(2);
-    expect((await ask('/api/memory/stats')).body.total).toBe(2);
-    expect((await ask('/api/memory/morning-tape?limit=2')).body.memoryCount).toBe(2);
+    expect(saved.body.vector).toEqual({ indexed: true });
+    expect(app.store.added.at(-1)).toMatchObject({ id: `memory:${saved.body.memory.id}`, metadata: { type: 'memory', tenant_id: 'default' } });
+    expect((await app.ask('/api/memory/recall?q=round%20trip')).body.items.map((i: any) => i.content)).toEqual(['loader round trip']);
+    expect((await app.ask('/api/memory/tiers')).body.total).toBeGreaterThan(5);
+    expect((await app.ask('/api/memory/stats')).body.total).toBe(11);
+    expect((await app.ask('/api/memory/morning-tape?limit=2')).body.memoryCount).toBe(2);
   });
 
-  test('routes that need a missing host port say so (503), never an empty 200; the review routes answer', async () => {
-    expect((await ask('/api/memory/search?q=x')).status).toBe(503);
-    const fan = await ask('/api/memory/fanout?q=x');
-    expect(fan.status).toBe(503);
-    expect(fan.body.error).toContain('host.vector');
-    expect((await ask('/api/memory/consolidation/pending')).body.total).toBe(0);
-    const approve = await ask('/api/memory/consolidation/a-%3Eb/approve', { method: 'POST', body: '{}' });
-    expect(approve.status).toBe(404); // unknown suggestion: not found comes before the port is needed
+  test('search and fanout answer 200 through host.vector: no 503 for a missing port, the vector store was asked', async () => {
+    const search = await app.ask('/api/memory/search?q=round%20trip');
+    expect(search.status).toBe(200);
+    expect(app.store.asked.at(-1)).toMatchObject({ q: 'round trip', where: { type: 'memory' } });
+    const fan = await app.ask('/api/memory/fanout?q=consolidation%20duplicate&limit=3');
+    expect(fan.status).toBe(200);
+    expect(fan.body.collections).toEqual(['alpha', 'beta']);
+    expect(fan.body.results.length).toBeGreaterThan(0);
+  });
+
+  test('a tenant header narrows reads and lands writes in that tenant (core\'s tenant wrapper, host.tenant)', async () => {
+    const t1 = { 'X-Oracle-Tenant': 't1' };
+    expect((await app.ask('/api/memory/recall?q=deploy', { headers: t1 })).body.items.map((i: any) => i.id)).toEqual(['mem_t1a']);
+    const saved = await post('/api/memory/save', { content: 'tenant write' }, t1);
+    expect(saved.body.memory.tenantId).toBe('t1');
+    expect(app.sqlite.query('SELECT tenant_id FROM oracle_memories WHERE id = ?').get(saved.body.memory.id)).toEqual({ tenant_id: 't1' });
+    expect((await app.ask('/api/memory/stats', { headers: t1 })).body.total).toBe(2);
+    const bad = await app.ask('/api/memory/stats', { headers: { 'X-Oracle-Tenant': 'not valid!' } });
+    expect(bad).toMatchObject({ status: 400, body: { success: false, error: 'invalid tenant id' } });
+  });
+
+  test('approve supersedes through host.documents and audits through host.audit (who = plugin:memory-tiers); reject audits only', async () => {
+    const id = encodeURIComponent('doc_a->doc_b');
+    const approved = await post(`/api/memory/consolidation/${id}/approve`, { reason: 'confirmed' }, { 'x-actor': 'alice' });
+    expect(approved.status).toBe(200);
+    expect(approved.body.result).toMatchObject({ old_id: 'doc_a', new_id: 'doc_b', reason: 'confirmed' });
+    expect(app.sqlite.query("SELECT superseded_by FROM oracle_documents WHERE id = 'doc_a'").get()).toEqual({ superseded_by: 'doc_b' });
+    expect(app.sqlite.query("SELECT count(*) AS n FROM supersede_log WHERE old_id = 'doc_a'").get()).toEqual({ n: 1 });
+    const row = app.sqlite.query("SELECT who, what FROM audit_log WHERE what LIKE '%memory_consolidation.approve%'").get() as any;
+    expect(row.who).toBe('plugin:memory-tiers');
+    expect(JSON.parse(row.what)).toMatchObject({ type: 'memory_consolidation.approve', who: 'alice', oldId: 'doc_a', newId: 'doc_b' });
+    const rejected = await post(`/api/memory/consolidation/${encodeURIComponent('doc_t1a->doc_t1b')}/reject`, {}, { 'X-Oracle-Tenant': 't1' });
+    expect(rejected.status).toBe(200);
+    expect((await app.ask('/api/memory/consolidation/pending', { headers: { 'X-Oracle-Tenant': 't1' } })).body.total).toBe(0);
+    expect((await post(`/api/memory/consolidation/${id}/approve`, {})).status).toBe(404);
+  });
+
+  test('fanout bumps the usage of the documents it returned (host.documents.bumpUsage), after the answer', async () => {
+    await Bun.sleep(50); // the earlier fanout's own bump lands after its answer
+    const before = app.sqlite.query("SELECT usage_count AS n FROM oracle_documents WHERE id = 'doc_b'").get() as any;
+    await app.ask('/api/memory/fanout?q=consolidation%20duplicate&limit=3');
+    await Bun.sleep(50);
+    const after = app.sqlite.query("SELECT usage_count AS n FROM oracle_documents WHERE id = 'doc_b'").get() as any;
+    expect(after.n).toBe(before.n + 1);
   });
 });

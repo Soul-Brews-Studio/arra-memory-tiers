@@ -1,5 +1,5 @@
 # memory-tiers: the arra memory store and its consolidation review (server side). `just` lists the recipes.
-# ORACLE_DB_PATH: the database the routes read and write; default $ORACLE_DATA_DIR/oracle.db, else ~/.arra-oracle-v2/oracle.db.
+# The database, the tenant and the key check are arra's (ctx.host); the tests use temp databases only. ARRA_CORE_DIR: an arra checkout for the loader tests (MT_RECORD=1 re-records tests/golden from core's own routes).
 plugins := env_var_or_default("ARRA_PLUGINS", env_var("HOME") + "/.arra/plugins")
 
 default:
@@ -10,7 +10,7 @@ check:
     bun build --no-bundle index.ts mt-*.ts --outdir /tmp/arra-memory-tiers-check >/dev/null
     bun -e 'for (const f of ["plugin.json", "migrations/meta/_journal.json"]) JSON.parse(require("fs").readFileSync(f, "utf8")); console.log("ok: server files parse, plugin.json and the journal are JSON")'
 
-# unit tests, the guard, the migration, and (when an arra checkout is found) parity with core's own memory routes
+# unit tests, the migration, parity with core's recorded answers, and (when an arra checkout is found) the loader, guard and confidence tests
 test:
     bun test --isolate tests/
 

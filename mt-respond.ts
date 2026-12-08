@@ -27,10 +27,6 @@ export function standardize(body: unknown, status: number): unknown {
 /** A plain-object answer, standardized the way core's server does. */
 export const standard = (body: unknown, status = 200): Response => json(standardize(body, status), status);
 
-/** The answer for a request core's tenant middleware refuses (bad headers): 400 { success:false, error }. */
-export const tenantRefusal = (error: unknown): Response =>
-  json({ success: false, error: error instanceof Error ? error.message : String(error) }, 400);
-
 const LABELS: Record<number, string> = { 400: 'Bad Request', 404: 'Not Found', 422: 'Unprocessable Entity', 500: 'Internal Server Error', 503: 'Service Unavailable' };
 
 /** core's structured error (src/middleware/errors.ts apiErrorResponse): what the server answers for a thrown error or a refused schema. */

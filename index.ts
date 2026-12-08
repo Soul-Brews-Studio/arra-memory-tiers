@@ -1,5 +1,6 @@
 // memory-tiers: the memory store and its consolidation review, server side. Fourteen routes under /api/memory/, one handler each
-// (plugin.json maps path to handler). The pages (/memory, /memory/consolidation) stay in arra core for phase A.
+// (plugin.json maps path to handler). Everything arra owns reaches a handler through `ctx.host` (plugin.json `host.needs`); the
+// pages (/memory, /memory/consolidation) and the background workers are not in this plugin yet (PHASE-B.md).
 import { createMemoryHandlers } from './mt-handlers.ts';
 import { createReviewHandlers } from './mt-review.ts';
 

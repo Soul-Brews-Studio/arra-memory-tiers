@@ -1,7 +1,7 @@
 // The dry-run half of arra core's consolidation worker (src/workers/consolidation.ts, consolidation-docs.ts): scan the newest
 // live documents of a tenant, tokenize them, and plan which near-duplicate pair should supersede which. It only reads
 // oracle_documents and the FTS shadow table; applying a plan goes through the host's supersede port, never through here.
-import type { Database } from 'bun:sqlite';
+import type { Db } from './mt-db.ts';
 import { tokenizeForConsolidation } from './mt-tokenize.ts';
 
 
@@ -11,7 +11,7 @@ export const FTS_BY_ID = `(SELECT id AS rowid_, c0 AS id, ${FTS_ORIGINAL_C1} AS 
 export const ftsContentIn = (count: number): string =>
   `SELECT c0 AS id, ${FTS_ORIGINAL_C1} AS content FROM oracle_fts_content WHERE c0 IN (${Array(count).fill('?').join(',')})`;
 
-export function objectExists(sqlite: Database, name: string): boolean {
+export function objectExists(sqlite: Db, name: string): boolean {
   return Boolean(
     sqlite.query<{ name: string }, [string]>(
       'SELECT name FROM sqlite_master WHERE name = ? LIMIT 1',
@@ -36,7 +36,7 @@ export function docsSql(tenantId?: string): string {
 }
 
 /** Content for one page of ids: ONE FTS scan, not one per row. */
-export function contentForPage(sqlite: Database, ids: string[]): Map<string, string> {
+export function contentForPage(sqlite: Db, ids: string[]): Map<string, string> {
   if (ids.length === 0 || !objectExists(sqlite, 'oracle_fts')) return new Map();
   const rows = sqlite
     .query<{ id: string; content: string | null }, string[]>(
@@ -146,7 +146,7 @@ function confidenceFor(doc: RawDoc, tokens: string[], now: number, staleDays: nu
 }
 
 
-function loadDocs(sqlite: Database, options: ResolvedOptions): CandidateDoc[] {
+function loadDocs(sqlite: Db, options: ResolvedOptions): CandidateDoc[] {
   const params = options.tenantId ? [options.tenantId, options.limit] : [options.limit];
   const rows = sqlite.query<RawDoc, (string | number)[]>(docsSql(options.tenantId)).all(...params);
   const contents = contentForPage(sqlite, rows.map((row) => row.id));
@@ -197,7 +197,7 @@ function planDocs(docs: CandidateDoc[], options: ResolvedOptions): Consolidation
 }
 
 
-export function planConsolidation(sqlite: Database, input: ConsolidationOptions = {}): { scanned: number; plans: ConsolidationPlan[] } {
+export function planConsolidation(sqlite: Db, input: ConsolidationOptions = {}): { scanned: number; plans: ConsolidationPlan[] } {
   const options = resolveOptions(input);
   const docs = loadDocs(sqlite, options);
   return { scanned: docs.length, plans: planDocs(docs, options) };

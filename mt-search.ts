@@ -2,7 +2,7 @@
 // oracle_documents): as-of parsing and the response fields, the candidate pool size, vector distance scores, the bi-temporal
 // filter over documents, and the supersede status of a result. oracle_entity_links and the acronym table are NOT here:
 // they are search's and come through the host port (mt-host.ts entitySignals).
-import type { Database } from 'bun:sqlite';
+import type { Db } from './mt-db.ts';
 
 // core: src/routes/search/asof.ts. These are strings core's other endpoints answer with; they name routes, not code.
 export const AS_OF_SUPPORTED_ENDPOINTS = [
@@ -79,7 +79,7 @@ type TemporalRow = { id: string; valid_time: number | string | null; valid_until
 type Candidate = { id: string; valid_time?: string | null; valid_until?: string | null };
 
 /** core: filterFanoutCandidates. Keeps the documents of the tenant that were valid at `asOfMs`; stamps their valid_time/valid_until. */
-export function filterCandidates<T extends Candidate>(db: Database, results: T[], asOfMs: number | undefined, tenant: string | undefined): T[] {
+export function filterCandidates<T extends Candidate>(db: Db, results: T[], asOfMs: number | undefined, tenant: string | undefined): T[] {
   if ((!tenant && !asOfMs) || results.length === 0) return results;
   const ids = [...new Set(results.map((item) => item.id).filter(Boolean))];
   if (ids.length === 0) return [];
@@ -133,7 +133,7 @@ export function supersedeWarnings(results: Rec[], label = 'result'): string[] {
   });
 }
 
-export function attachSupersedeStatus(db: Database, results: Rec[], tenant: string | undefined): void {
+export function attachSupersedeStatus(db: Db, results: Rec[], tenant: string | undefined): void {
   const ids = [...new Set(results.map((r) => r.id).filter((id): id is string => typeof id === 'string' && id.length > 0))];
   for (const result of results) setSupersedeStatus(result, normalizeSupersedeStatus(result));
   if (ids.length === 0) return;

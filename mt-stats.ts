@@ -1,5 +1,5 @@
 // GET /api/memory/stats: memory health and consolidation metrics, computed over the tenant's rows (core: routes/memory/stats.ts).
-import type { Database } from 'bun:sqlite';
+import type { Db } from './mt-db.ts';
 import { memoryConfidence } from './mt-confidence.ts';
 import { COLS, tagsFrom } from './mt-store.ts';
 import type { MemoryRecord } from './mt-types.ts';
@@ -12,7 +12,7 @@ type Row = {
 type Buckets = Record<'cold' | 'warm' | 'hot', number>;
 type Histogram = Record<'low' | 'medium' | 'high', number>;
 
-export function memoryStats(db: Database, tenant: string | undefined, now = new Date()) {
+export function memoryStats(db: Db, tenant: string | undefined, now = new Date()) {
   const rows = (tenant
     ? db.prepare(`SELECT ${COLS} FROM oracle_memories WHERE tenant_id = ?`).all(tenant)
     : db.prepare(`SELECT ${COLS} FROM oracle_memories`).all()) as Row[];

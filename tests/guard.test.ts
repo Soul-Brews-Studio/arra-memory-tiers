@@ -1,68 +1,50 @@
-// The key / token guard (copied from arra-federation/fed-guard.ts until #3152 gives plugins one): a plugin route is answered in an
-// onRequest hook, before the hooks of the main app, so core's ARRA_API_KEY / ARRA_API_TOKEN check never runs for it.
-// Every handler asks first, the writes included; the tenant headers are checked before the key, as core's chain does.
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import * as plugin from '../index.ts';
+// The key / token guard is core's now (#3152, src/plugins/route-guard.ts): a plugin route is answered in an onRequest hook, so the
+// mount checks ARRA_API_KEY and ARRA_API_TOKEN before the handler is called. This plugin carries no guard of its own; these tests
+// prove it on arra's real mount that all 14 routes still refuse without the key, the writes included, and that a refused write writes nothing.
+// Skips without an arra checkout.
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { SKIP } from './core.ts';
 import { manifest } from './harness.ts';
-import { ctx, read, tempDb } from './helpers.ts';
+import { startRealApp } from './real-app.ts';
 
-const KEYS = ['ARRA_API_KEY', 'ARRA_API_TOKEN'];
-let tmp: ReturnType<typeof tempDb>;
-beforeEach(() => { tmp = tempDb(); for (const k of KEYS) delete process.env[k]; });
-afterEach(() => { tmp.done(); for (const k of KEYS) delete process.env[k]; });
+describe.skipIf(SKIP)('the 14 routes behind arra\'s guard', () => {
+  let app: Awaited<ReturnType<typeof startRealApp>>;
+  beforeAll(async () => { app = await startRealApp(); });
+  afterAll(() => app?.stop());
+  afterEach(() => { delete process.env.ARRA_API_TOKEN; delete process.env.ARRA_API_KEY; });
 
-const call = (route: any, headers: Record<string, string> = {}) => (plugin as any)[route.handler](ctx(route.path.replace(':id', 'a-b'), {
-  method: route.methods[0], headers, body: route.methods[0] === 'POST' ? { content: 'x', summary: 'x' } : undefined, params: { id: 'a-b' },
-}));
+  const call = (route: any, headers: Record<string, string> = {}) => app.ask(route.path.replace(':id', 'a-b'), {
+    method: route.methods[0], headers: { 'content-type': 'application/json', ...headers }, body: route.methods[0] === 'POST' ? JSON.stringify({ content: 'x', summary: 'x' }) : undefined,
+  });
 
-describe('every one of the 14 routes refuses without the key or token', () => {
   for (const route of manifest.apiRoutes) {
-    test(`${route.methods[0]} ${route.path}`, async () => {
+    test(`${route.methods[0]} ${route.path}: 401 without the token, 401 with a wrong one, not 401 with the right one`, async () => {
       process.env.ARRA_API_TOKEN = 'secret-token';
-      const refused = await read(await call(route));
+      const refused = await call(route);
       expect(refused.status).toBe(401);
-      expect(refused.body).toMatchObject({ success: false, error: 'api_auth_required', code: 401 });
-      const wrong = await read(await call(route, { authorization: 'Bearer nope' }));
-      expect(wrong.status).toBe(401);
-      const ok = await call(route, { authorization: 'Bearer secret-token' });
-      expect(ok.status).not.toBe(401);
+      expect(refused.body).toMatchObject({ success: false, error: 'api_auth_required' });
+      expect((await call(route, { authorization: 'Bearer nope' })).status).toBe(401);
+      expect((await call(route, { authorization: 'Bearer secret-token' })).status).not.toBe(401);
     });
   }
-});
 
-describe('the rules are core\'s', () => {
-  test('ARRA_API_KEY answers api_key_auth_required, and is checked before ARRA_API_TOKEN', async () => {
+  test('ARRA_API_KEY answers api_key_auth_required and is checked first', async () => {
     process.env.ARRA_API_KEY = 'k'; process.env.ARRA_API_TOKEN = 't';
-    const r = await read(await (plugin as any).stats(ctx('/api/memory/stats')));
-    expect(r.body).toMatchObject({ error: 'api_key_auth_required', details: { reason: 'missing' } });
-    const wrong = await read(await (plugin as any).stats(ctx('/api/memory/stats', { headers: { authorization: 'Bearer z' } })));
-    expect(wrong.body.details.reason).toBe('invalid');
-  });
-
-  test('with neither set everything passes, and a write really writes', async () => {
-    const saved = await read(await (plugin as any).save(ctx('/api/memory/save', { method: 'POST', body: { content: 'open door' } })));
-    expect(saved.status).toBe(200);
-    expect(tmp.db.query('SELECT content FROM oracle_memories').all()).toEqual([{ content: 'open door' }]);
-  });
-
-  test('a refused write writes nothing', async () => {
-    process.env.ARRA_API_TOKEN = 't';
-    await (plugin as any).save(ctx('/api/memory/save', { method: 'POST', body: { content: 'sneaky' } }));
-    await (plugin as any).closeout(ctx('/api/memory/closeout', { method: 'POST', body: { summary: 'sneaky' } }));
-    await (plugin as any).reject(ctx('/api/memory/consolidation/a-b/reject', { method: 'POST', body: {}, params: { id: 'a-b' } }));
-    expect(tmp.db.query('SELECT count(*) AS n FROM oracle_memories').get()).toEqual({ n: 0 });
-    expect(tmp.db.query('SELECT count(*) AS n FROM audit_log').get()).toEqual({ n: 0 });
-  });
-
-  test('a bad tenant header is 400 before the key is looked at', async () => {
-    process.env.ARRA_API_TOKEN = 't';
-    const r = await read(await (plugin as any).stats(ctx('/api/memory/stats', { headers: { 'X-Oracle-Tenant': 'bad id!' } })));
-    expect(r).toEqual({ status: 400, body: { success: false, error: 'invalid tenant id' } });
-  });
-
-  test('no request object at all is refused when a token is set (never a guess)', async () => {
-    process.env.ARRA_API_TOKEN = 't';
-    const r = await read(await (plugin as any).stats({ source: 'api' }));
+    const r = await app.ask('/api/memory/stats');
     expect(r.status).toBe(401);
+    expect(r.body).toMatchObject({ error: 'api_key_auth_required' });
+  });
+
+  test('a refused write writes nothing, and with neither set a write really writes', async () => {
+    const count = (table: string) => app.sqlite.query(`SELECT count(*) AS n FROM ${table}`).get();
+    const before = [count('oracle_memories'), count('audit_log')];
+    process.env.ARRA_API_TOKEN = 't';
+    await app.ask('/api/memory/save', { method: 'POST', body: JSON.stringify({ content: 'sneaky' }) });
+    await app.ask('/api/memory/closeout', { method: 'POST', body: JSON.stringify({ summary: 'sneaky' }) });
+    await app.ask('/api/memory/consolidation/a-b/reject', { method: 'POST', body: '{}' });
+    expect([count('oracle_memories'), count('audit_log')]).toEqual(before);
+    delete process.env.ARRA_API_TOKEN;
+    expect((await app.ask('/api/memory/save', { method: 'POST', body: JSON.stringify({ content: 'open door' }) })).status).toBe(200);
+    expect(app.sqlite.query("SELECT content FROM oracle_memories WHERE content = 'open door'").all()).toEqual([{ content: 'open door' }]);
   });
 });

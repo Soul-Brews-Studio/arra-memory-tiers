@@ -1,32 +1,33 @@
-// mt-db.ts: the database of memory-tiers, opened once, read and write. The one place that knows where it is, so that when the
-// handler context carries a db handle (#3133) this file is the only thing to delete.
-// ORACLE_DB_PATH, else $ORACLE_DATA_DIR/oracle.db, else ~/.arra-oracle-v2/oracle.db (the order arra's config uses).
-import { Database } from 'bun:sqlite';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+// mt-db.ts: the database of memory-tiers is `ctx.host.db` (arra's own connection), seen through the small `prepare(sql).get/all/run`
+// shape the store and the review were written against. Reads go through host.db.all / get (which arra runs with query_only on),
+// writes through host.db.run (which arra checks against the tables the plugin owns: oracle_memories). Nothing else opens a file.
+import type { HostDb, PluginHost } from './plugin-sdk.d.ts';
+import { portMissing } from './mt-host.ts';
 
-export function dbPath(env: Record<string, string | undefined> = process.env): string {
-  if (env.ORACLE_DB_PATH?.trim()) return env.ORACLE_DB_PATH.trim();
-  if (env.ORACLE_DATA_DIR?.trim()) return join(env.ORACLE_DATA_DIR.trim(), 'oracle.db');
-  return join(homedir(), '.arra-oracle-v2', 'oracle.db');
+export interface Stmt<T = any> {
+  all(...params: any[]): T[];
+  get(...params: any[]): T | null;
+  /** A write: a statement that changes rows must end here, never in all() or get(). */
+  run(...params: any[]): { changes: number };
+}
+export interface Db {
+  prepare<T = any, P extends unknown[] = any[]>(sql: string): Stmt<T>;
+  query<T = any, P extends unknown[] = any[]>(sql: string): Stmt<T>;
+  /** Synchronous: the callback must not await. */
+  transaction<T>(fn: () => T): T;
 }
 
-let db: Database | null = null;
-let openedAt = '';
-
-/** The shared handle; reopened when the configured path changed (tests). */
-export function openDb(): Database {
-  const path = dbPath();
-  if (db && openedAt === path) return db;
-  db?.close();
-  db = new Database(path);
-  db.exec('PRAGMA busy_timeout = 5000');
-  openedAt = path;
-  return db;
+export function hostDb(db: HostDb): Db {
+  const statement = (sql: string): Stmt => ({
+    all: (...params) => db.all(sql, params),
+    get: (...params) => db.get(sql, params),
+    run: (...params) => db.run(sql, params),
+  });
+  return { prepare: statement, query: statement, transaction: (fn) => db.transaction(() => fn()) };
 }
 
-export function closeDb(): void {
-  db?.close();
-  db = null;
-  openedAt = '';
+/** The database of one request: `ctx.host.db`, or a 503 naming the member when plugin.json does not ask for it. */
+export function dbOf(host: PluginHost | undefined): Db {
+  if (!host?.db) throw portMissing('host.db');
+  return hostDb(host.db);
 }

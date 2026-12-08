@@ -1,6 +1,6 @@
 // GET /api/memory/fanout: the same query to every embedding collection, fused by reciprocal rank, re-ranked by the confidence of
 // the memory and by entity links (core: routes/memory/fanout.ts). The vector stores and the entity signals come from host ports.
-import type { Database } from 'bun:sqlite';
+import type { Db } from './mt-db.ts';
 import { memoryConfidence, type MemoryConfidence } from './mt-confidence.ts';
 import { toFanoutSearchResults, type FanoutSearchResult, type SearchResult } from './mt-fanout-results.ts';
 import { getHost, portMissing, type EntitySignal, type MemoryHost } from './mt-host.ts';
@@ -87,13 +87,13 @@ export function fuseRankedResults(
 
 /** The fanout answer as { status, body } (the handler wraps it the way core's server does). */
 export async function runFanout(
-  db: Database, query: { q?: string; limit?: string; asOf?: string }, tenant: string | undefined, deps: FanoutDeps = {}, host: MemoryHost = getHost(),
+  db: Db, query: { q?: string; limit?: string; asOf?: string }, tenant: string | undefined, deps: FanoutDeps = {}, host: MemoryHost = getHost(),
 ): Promise<Answer> {
   if (!query.q) return { status: 400, body: { error: 'Missing query parameter: q' } };
   const q = sanitize(query.q);
   if (!q) return { status: 400, body: { error: 'Invalid query: empty after sanitization' } };
   if (!host.vector) return { status: 503, body: { error: portMissing('host.vector').message } };
-  const models = host.vector.models();
+  const models = await host.vector.models();
   const collections = Object.keys(models);
   const limit = parseMemoryLimit(query.limit);
   const asOf = parseAsOf(query.asOf);
@@ -106,7 +106,7 @@ export async function runFanout(
   const entitySignalConfig = fanoutEntitySignalConfig(configuredConfidenceWeight);
 
   const settled = await Promise.allSettled(collections.map(async (key) => {
-    const store = await host.vector!.connect(key, models);
+    const store = await host.vector!.connect(key);
     return { key, result: await store.query(q, limit, where) };
   }));
   settled.forEach((item, index) => {
@@ -115,7 +115,7 @@ export async function runFanout(
     byCollection[key] = filterCandidates(db, toFanoutSearchResults(key, item.value.result), asOf.value, tenant);
   });
   const candidateIds = Object.values(byCollection).flatMap((results) => results.map((result) => result.id));
-  const entitySignals = entitySignalConfig.enabled && host.entitySignals ? host.entitySignals(candidateIds, q, tenant) : undefined;
+  const entitySignals = entitySignalConfig.enabled && host.entitySignals ? await host.entitySignals(candidateIds, q, tenant) : undefined;
   const results = fuseRankedResults(byCollection, limit, { confidenceWeight: configuredConfidenceWeight, entitySignals, now: deps.now?.() });
   attachSupersedeStatus(db, results as unknown as Array<Record<string, unknown>>, tenant);
   const warnings = supersedeWarnings(results as unknown as Array<Record<string, unknown>>);

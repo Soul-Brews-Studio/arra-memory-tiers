@@ -1,8 +1,7 @@
 // Memory vectors: each saved memory is one document of the shared bge-m3 collection (type 'memory'); search reads them back.
 // The collection is core's (the plugin removes nothing from it); the connection comes from the host port.
 import { getHost, portMissing, type VectorDocument, type VectorQueryResult, type VectorStore } from './mt-host.ts';
-import { activeTenant } from './mt-tenant.ts';
-import type { MemoryRecord } from './mt-types.ts';
+import { activeTenant, type MemoryRecord } from './mt-types.ts';
 
 export type MemoryVectorHit = {
   memoryId: string; vectorId: string; document: string; metadata: Record<string, unknown>; distance: number; score: number;
@@ -14,12 +13,10 @@ export interface MemoryVectorIndex {
   search(query: string, limit: number, tenant?: string): Promise<MemoryVectorHit[]>;
 }
 
-const COLLECTION = 'bge-m3';
-
 async function resolveStore(): Promise<VectorStore> {
   const vector = getHost().vector;
   if (!vector) throw portMissing('host.vector');
-  return vector.connect(COLLECTION);
+  return vector.connect(); // core's own choice: the bge-m3 collection, else the first one configured
 }
 
 export class VectorMemoryIndex implements MemoryVectorIndex {

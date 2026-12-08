@@ -3,6 +3,10 @@ import type { MemoryTier } from './mt-salience.ts';
 
 export type { MemoryTier };
 
+/** The tenant a write belongs to: the request's (host.tenant.current()), else 'default' (what host.tenant.id() gives). */
+export const DEFAULT_TENANT_ID = 'default';
+export const activeTenant = (tenant: string | undefined): string => tenant ?? DEFAULT_TENANT_ID;
+
 export type MemoryInput = {
   content: string;
   title?: string;

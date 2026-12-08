@@ -1,4 +1,5 @@
-// The repo rules: files at 250 lines or fewer, no address, no secret, no import of arra's source, no table but oracle_memories.
+// The repo rules: files at 250 lines or fewer (the golden tapes excepted), no address, no secret, no import of arra's source, no
+// database of its own (host.db only), no write to any table but oracle_memories.
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,7 +9,7 @@ const files = (readdirSync(root, { recursive: true }) as string[]).filter((f) =>
 
 describe('hygiene', () => {
   test('every file is 250 lines or fewer', () => {
-    for (const f of files) expect([f, readFileSync(join(root, f), 'utf8').split('\n').length <= 250]).toEqual([f, true]);
+    for (const f of files.filter((f) => !f.startsWith('tests/golden/'))) expect([f, readFileSync(join(root, f), 'utf8').split('\n').length <= 250]).toEqual([f, true]);
   });
 
   test('no IP address, tailnet name, VPN word or key in a shipped file', () => {
@@ -23,11 +24,18 @@ describe('hygiene', () => {
     }
   });
 
-  test('no server file touches oracle_entity_links (search\'s table) or writes a core table other than the append-only audit_log', () => {
+  test('no server file opens a database (host.db is the only handle) or reads a path or an env of arra\'s', () => {
+    for (const f of files.filter((f) => /^(index|mt-.*)\.ts$/.test(f))) {
+      expect([f, /bun:sqlite|better-sqlite|ORACLE_DB_PATH|ORACLE_DATA_DIR|homedir\(\)/.test(readFileSync(join(root, f), 'utf8'))]).toEqual([f, false]);
+    }
+  });
+
+  test('no server file touches oracle_entity_links (search\'s table) or writes any table but oracle_memories (audit_log goes through host.audit)', () => {
     for (const f of files.filter((f) => /^(index|mt-.*)\.ts$/.test(f))) {
       const text = readFileSync(join(root, f), 'utf8');
       expect([f, /oracle_entity_links/.test(text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/'oracle_entity_links'/g, ''))]).toEqual([f, false]);
-      expect([f, /(INSERT INTO|UPDATE|DELETE FROM)\s+(oracle_documents|supersede_log|oracle_fts)/i.test(text)]).toEqual([f, false]);
+      const writes = [...text.matchAll(/(?:INSERT INTO|UPDATE|DELETE FROM)\s+(\w+)/g)].map((m) => m[1]).filter((t) => t !== 'oracle_memories' && t !== 'SET');
+      expect([f, writes]).toEqual([f, []]);
     }
   });
 });

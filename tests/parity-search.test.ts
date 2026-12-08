@@ -1,7 +1,6 @@
 // Parity of the two routes that read vectors: /search (semantic, over the memory documents) and /fanout (every collection,
 // reciprocal-rank fused, re-ranked). The vector stores are canned fakes (one per side, same answers); everything else is real.
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { SKIP } from './core.ts';
 import { makeHarness } from './harness.ts';
 import { hits, seedDocuments, seedEntityLinks, seedMemories } from './seed.ts';
 
@@ -17,9 +16,9 @@ const docHits = (rev: boolean) => {
 };
 const canned = { 'deploy': memoryHits, 'consolidation duplicate': docHits(false), 'rev': docHits(true) };
 
-describe.skipIf(SKIP)('core memory search and fanout vs plugin', () => {
+describe('core memory search and fanout vs plugin', () => {
   let h: Awaited<ReturnType<typeof makeHarness>>;
-  beforeAll(async () => { h = await makeHarness((db) => { seedMemories(db); seedDocuments(db); seedEntityLinks(db); }, { a: canned as any }); });
+  beforeAll(async () => { h = await makeHarness('parity-search', (db) => { seedMemories(db); seedDocuments(db); seedEntityLinks(db); }, canned as any); });
   afterAll(() => h?.stop());
 
   const same = async (path: string, init?: Parameters<typeof h.both>[1]) => {
@@ -34,7 +33,7 @@ describe.skipIf(SKIP)('core memory search and fanout vs plugin', () => {
     expect(r.body.results.map((x: any) => x.id)).toContain('mem_gone'); // a hit with no row is built from its metadata, as in core
     expect(r.body.results.length).toBeGreaterThan(1);
     expect(r.body.ranking.candidatePool).toBe(100);
-    expect(h.storeB.asked.at(-1)).toEqual(h.storeA.asked.at(-1));
+    expect(h.storeB.asked.at(-1)).toEqual(h.snap('asked-search', () => h.storeA.asked.at(-1)));
   });
 
   test('GET /api/memory/search: tenant, asOf, a missing q, a bad asOf, and a store that fails (503)', async () => {
@@ -61,7 +60,7 @@ describe.skipIf(SKIP)('core memory search and fanout vs plugin', () => {
     expect(r.body.results.some((x: any) => x.entity_score > 0)).toBe(true);
     expect(r.body.warnings?.length).toBeGreaterThan(0);
     expect(r.body.results[0].matches.length).toBe(2);
-    expect(h.storeB.asked.slice(-2)).toEqual(h.storeA.asked.slice(-2));
+    expect(h.storeB.asked.slice(-2)).toEqual(h.snap('asked-fanout', () => h.storeA.asked.slice(-2)));
     await same('/api/memory/fanout?q=rev&limit=3');
   });
 
@@ -69,7 +68,7 @@ describe.skipIf(SKIP)('core memory search and fanout vs plugin', () => {
     const t1 = await same('/api/memory/fanout?q=consolidation%20duplicate', { headers: { 'X-Oracle-Tenant': 't1' } });
     expect(t1.body.results.every((x: any) => x.id.startsWith('doc_t1'))).toBe(true);
     expect(h.storeB.asked.at(-1)!.where).toEqual({ tenant_id: 't1' });
-    expect(h.storeA.asked.at(-1)!.where).toEqual({ tenant_id: 't1' });
+    expect(h.snap('asked-t1', () => h.storeA.asked.at(-1))!.where).toEqual({ tenant_id: 't1' });
     const asOf = await same('/api/memory/fanout?q=consolidation%20duplicate&asOf=2026-12-07T00:00:00Z');
     expect(asOf.body.asOf).toBe('2026-12-07T00:00:00.000Z');
     expect((await same('/api/memory/fanout')).core.status).toBe(400);
@@ -81,6 +80,6 @@ describe.skipIf(SKIP)('core memory search and fanout vs plugin', () => {
     await same('/api/memory/fanout?q=consolidation%20duplicate&limit=2');
     await Bun.sleep(5);
     expect(h.pluginReinforced.length).toBeGreaterThan(0);
-    expect(h.pluginReinforced).toEqual(h.coreReinforced);
+    expect(h.pluginReinforced).toEqual(h.snap('reinforced', () => h.coreReinforced));
   });
 });

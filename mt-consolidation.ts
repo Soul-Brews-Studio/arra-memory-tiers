@@ -1,11 +1,11 @@
 // Memory consolidation review: list the suggested supersessions, approve or reject one (core: routes/memory/consolidation.ts).
 // A suggestion is a plan of the consolidation worker (mt-plan.ts) or one the background worker queued (mt-queue.ts, empty until
 // that worker moves here: PHASE-B.md). Approving supersedes through the host port; both decisions are written to audit_log.
-import type { Database } from 'bun:sqlite';
+import type { Db } from './mt-db.ts';
 import { getHost, portMissing, type MemoryHost } from './mt-host.ts';
 import { FTS_BY_ID, planConsolidation, type ConsolidationPlan } from './mt-plan.ts';
 import { listQueuedConsolidationPlans } from './mt-queue.ts';
-import { activeTenant } from './mt-tenant.ts';
+import { activeTenant } from './mt-types.ts';
 
 type DocPreview = { id: string; title: string; sourceFile: string; type: string; content: string };
 type Suggestion = {
@@ -22,38 +22,40 @@ export type Answer = { status: number; body: unknown };
 
 const ACTOR_HEADERS = ['x-oracle-actor', 'x-actor', 'x-user', 'x-user-id'];
 
-export async function pendingResponse(db: Database, tenant: string | undefined, limit: number): Promise<Answer> {
+export async function pendingResponse(db: Db, tenant: string | undefined, limit: number): Promise<Answer> {
   const tenantId = activeTenant(tenant);
   const suggestions = pendingSuggestions(db, limit, tenantId);
   return { status: 200, body: { success: true, total: suggestions.length, tenant: { id: tenantId, scope: 'tenant_id' }, suggestions, items: suggestions } };
 }
 
-export async function approve(db: Database, tenant: string | undefined, rawId: string, body: unknown, request: Request, host: MemoryHost = getHost()): Promise<Answer> {
+export async function approve(db: Db, tenant: string | undefined, rawId: string, body: unknown, request: Request, host: MemoryHost = getHost()): Promise<Answer> {
   const tenantId = activeTenant(tenant);
   const suggestion = suggestionFor(db, rawId, tenantId);
   if (!suggestion) return notFound(rawId);
-  if (!host.supersede) throw portMissing('host.supersede');
-  const result = host.supersede({ oldId: suggestion.oldId, newId: suggestion.newId, reason: reasonFrom(body) ?? suggestion.reason }, tenantId);
+  if (!host.supersede) throw portMissing('host.documents.supersede');
+  if (!host.audit) throw portMissing('host.audit'); // before the supersede: a decision that cannot be recorded is not taken
+  const result = await host.supersede({ oldId: suggestion.oldId, newId: suggestion.newId, reason: reasonFrom(body) ?? suggestion.reason });
   if (result.isError) return { status: 400, body: result.payload };
-  const audit = writeAudit(db, 'approve', suggestion, request, reasonFrom(body));
+  const audit = await writeAudit(host, 'approve', suggestion, request, reasonFrom(body));
   return { status: 200, body: { success: true, suggestion, result: result.payload, audit } };
 }
 
-export async function reject(db: Database, tenant: string | undefined, rawId: string, body: unknown, request: Request): Promise<Answer> {
+export async function reject(db: Db, tenant: string | undefined, rawId: string, body: unknown, request: Request, host: MemoryHost = getHost()): Promise<Answer> {
   const tenantId = activeTenant(tenant);
   const suggestion = suggestionFor(db, rawId, tenantId);
   if (!suggestion) return notFound(rawId);
-  const audit = writeAudit(db, 'reject', suggestion, request, reasonFrom(body));
+  if (!host.audit) throw portMissing('host.audit');
+  const audit = await writeAudit(host, 'reject', suggestion, request, reasonFrom(body));
   return { status: 200, body: { success: true, suggestion, audit } };
 }
 
-function suggestionFor(db: Database, rawId: string, tenantId: string): Suggestion | undefined {
+function suggestionFor(db: Db, rawId: string, tenantId: string): Suggestion | undefined {
   const id = safeDecode(rawId);
   const limit = idsFromSuggestionId(id) ? 1000 : 250;
   return pendingSuggestions(db, limit, tenantId).find((item) => item.id === id || item.id === rawId);
 }
 
-function pendingSuggestions(db: Database, limit: number, tenantId: string): Suggestion[] {
+function pendingSuggestions(db: Db, limit: number, tenantId: string): Suggestion[] {
   const { plans: swept } = planConsolidation(db, { limit, tenantId });
   const rejected = rejectedSuggestionIds(db, tenantId);
   const plans = mergePlans(listQueuedConsolidationPlans(tenantId, limit), swept);
@@ -83,7 +85,7 @@ function suggestionFromPlan(plan: ConsolidationPlan, docs: Map<string, DocPrevie
   };
 }
 
-function docsFor(db: Database, plans: ConsolidationPlan[], tenantId: string): Map<string, DocPreview> {
+function docsFor(db: Db, plans: ConsolidationPlan[], tenantId: string): Map<string, DocPreview> {
   const ids = [...new Set(plans.flatMap((plan) => [plan.oldId, plan.newId]))];
   if (!ids.length) return new Map();
   const fts = db.query<{ name: string }, [string]>('SELECT name FROM sqlite_master WHERE name = ? LIMIT 1').get('oracle_fts');
@@ -100,14 +102,14 @@ const docPreview = (row: DocRow): DocPreview =>
   ({ id: row.id, title: titleFrom(row.sourceFile, row.id), sourceFile: row.sourceFile, type: row.type, content: preview(row.content ?? '') });
 const fallbackDoc = (id: string): DocPreview => ({ id, title: id, sourceFile: '', type: '', content: '' });
 
-/** audit_log is core's append-only table; until the host can write to it the plugin appends with its own handle (PHASE-B.md). */
-function writeAudit(db: Database, action: 'approve' | 'reject', suggestion: Suggestion, request: Request, reason?: string) {
+/** audit_log is core's append-only table: the row goes through host.audit (`who` = plugin:memory-tiers; the actor is inside `what`). */
+async function writeAudit(host: MemoryHost, action: 'approve' | 'reject', suggestion: Suggestion, request: Request, reason?: string) {
   const when = Date.now();
   const payload: AuditPayload = {
     type: `memory_consolidation.${action}`, suggestionId: suggestion.id, oldId: suggestion.oldId, newId: suggestion.newId,
     tenantId: suggestion.tenantId, who: actorFrom(request), when, ...(reason ? { reason } : {}),
   };
-  db.prepare('INSERT INTO audit_log (who, what, "when", request_id) VALUES (?, ?, ?, ?)').run(payload.who, JSON.stringify(payload), when, request.headers.get('x-request-id'));
+  await host.audit!(payload, request.headers.get('x-request-id'));
   rejectedCache.clear();
   return { ...payload, at: new Date(when).toISOString() };
 }
@@ -118,7 +120,7 @@ const REJECTED_TTL_MS = 60_000;
 const rejectedCache = new Map<string, { at: number; ids: Set<string> }>();
 export const clearRejectedCache = (): void => rejectedCache.clear();
 
-function rejectedSuggestionIds(db: Database, tenantId: string): Set<string> {
+function rejectedSuggestionIds(db: Db, tenantId: string): Set<string> {
   const hit = rejectedCache.get(tenantId);
   if (hit && Date.now() - hit.at < REJECTED_TTL_MS) return hit.ids;
   try {
