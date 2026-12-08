@@ -21,5 +21,5 @@ install:
     dest="{{plugins}}/memory-tiers"
     if [ "$(cd "$dest" 2>/dev/null && pwd -P)" = "$(pwd -P)" ]; then echo "already installed here: $dest"; exit 0; fi
     mkdir -p "$dest"
-    rsync -a --exclude .git --exclude node_modules --exclude tests ./ "$dest/"
+    rsync -a --exclude .git --exclude node_modules --exclude tests --exclude page --exclude build.ts --exclude package.json --exclude bun.lock --exclude tsconfig.json ./ "$dest/"
     echo "installed: $dest (arra picks it up without a restart)"

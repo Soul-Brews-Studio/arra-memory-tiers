@@ -1,0 +1,21 @@
+{
+  "name": "arra-memory-tiers",
+  "private": true,
+  "type": "module",
+  "description": "arra plugin: the memory store. devDependencies are for build.ts (the Memory pages bundle and its CSS) only; the plugin has no runtime dependencies.",
+  "scripts": {
+    "build": "bun build.ts",
+    "test": "bun test --isolate tests/"
+  },
+  "devDependencies": {
+    "@tailwindcss/node": "^4.2.1",
+    "@tailwindcss/oxide": "^4.2.1",
+    "@types/bun": "^1.4.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tailwindcss": "^4.2.1",
+    "typescript": "^7.0.2"
+  }
+}

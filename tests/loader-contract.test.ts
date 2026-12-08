@@ -28,7 +28,7 @@ describe('plugin.json against index.ts', () => {
     ].sort());
   });
 
-  test('name, tier, the adopted table, the host block, the measured timeouts; no MCP tool, no page, no menu (the pages stay in core)', () => {
+  test('name, tier, the adopted table, the host block, the measured timeouts; no MCP tool; the two pages and the Tiers tab belong to the plugin', () => {
     expect(manifest).toMatchObject({ name: 'memory-tiers', tier: 'standard', entry: './index.ts', sdk: '^0.2.5' });
     expect(manifest.db).toEqual({ migrations: './migrations', tables: ['oracle_memories'], adopts: ['oracle_memories'] });
     expect(manifest.host).toEqual({ needs: ['db', 'tenant', 'vector', 'entities', 'audit', 'llm', 'documents.supersede', 'documents.bumpUsage', 'health'], write: ['db', 'vector'] });
@@ -39,7 +39,7 @@ describe('plugin.json against index.ts', () => {
       '/api/memory/consolidation/suggestions/:id/approve': 15000, '/api/memory/consolidation/suggestions/:id/reject': 15000,
     });
     expect(manifest.config).toEqual({ worker: false, llm: false });
-    for (const k of ['mcpTools', 'pages', 'ui', 'menu', 'cliSubcommands']) expect(manifest[k]).toBeUndefined();
+    for (const k of ['mcpTools', 'ui', 'cliSubcommands']) expect(manifest[k]).toBeUndefined();
   });
 });
 

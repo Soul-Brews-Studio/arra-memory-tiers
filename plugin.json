@@ -1,7 +1,7 @@
 {
   "name": "memory-tiers",
-  "version": "0.3.1",
-  "description": "Memory tiers: save, recall, tiers, salience, fanout search, close-out, morning tape and the consolidation review (/api/memory/*). Owns oracle_memories (adopted from core, rows stay). The sleep-time consolidation workers start in init and stop in destroy. Everything of arra's it uses comes through ctx.host.",
+  "version": "0.4.0",
+  "description": "Memory tiers: save, recall, tiers, salience, fanout search, close-out, morning tape and the consolidation review (/api/memory/*), with its two Studio pages (/memory and /memory/consolidation). Owns oracle_memories (adopted from core, rows stay). The sleep-time consolidation workers start in init and stop in destroy. Everything of arra's it uses comes through ctx.host.",
   "entry": "./index.ts",
   "tier": "standard",
   "sdk": "^0.2.5",
@@ -20,6 +20,11 @@
     "tables": ["oracle_memories"],
     "adopts": ["oracle_memories"]
   },
+  "pages": [
+    {"path": "/memory", "bundle": "memory.page.mjs", "css": "memory.page.css"},
+    {"path": "/memory/consolidation", "bundle": "memory.page.mjs", "css": "memory.page.css"}
+  ],
+  "menu": [{"section": "memory", "label": "Tiers", "path": "/memory", "order": 60}],
   "apiRoutes": [
     {"path": "/api/memory/save", "methods": ["POST"], "handler": "save"},
     {"path": "/api/memory/closeout", "methods": ["POST"], "handler": "closeout"},

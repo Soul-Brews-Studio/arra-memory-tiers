@@ -11,7 +11,7 @@ arra plugin install Soul-Brews-Studio/arra-memory-tiers
 
 Update: `maw plugin update memory-tiers`
 
-Needs Bun and arra with plugin SDK 0.2.5 or newer (`sdk` in `plugin.json`: an older server refuses the plugin instead of running it without the host members it needs). arra no longer ships these routes (#3149): without the plugin `/api/memory/*` answers 404 with a hint that says where to install it from. The Studio pages `/memory` and `/memory/consolidation` stay in arra and read this plugin's API.
+Needs Bun and arra with plugin SDK 0.2.5 or newer (`sdk` in `plugin.json`: an older server refuses the plugin instead of running it without the host members it needs). arra no longer ships these routes (#3149): without the plugin `/api/memory/*` answers 404 with a hint that says where to install it from. The Studio pages `/memory` and `/memory/consolidation` are this plugin's own (prebuilt bundle `memory.page.mjs`, plugin SDK page type B): without the plugin those two paths show "No page here" with a link to the plugin list.
 
 ## Quick start
 
@@ -60,7 +60,7 @@ The database, the tenant rules (`X-Oracle-Tenant`, `ORACLE_TENANT_API_KEYS`, `OR
 - **Timeouts** (measured on a 524 k-document database): `fanout` 30 s, `search` and the four consolidation list, approve and reject routes 15 s; every other route keeps the loader's 5 s.
 - **Three deliberate differences from core.** A body arra's schema refuses answers 422 on both sides with the same `error` and `code`, but `details.message` is a short sentence here and Elysia's JSON dump there. The audit rows of approve and reject are written by `host.audit`, so `who` is `plugin:memory-tiers` and the actor (`x-actor`, else `api` or `anonymous`) is inside `what`, as it already was in core's row. The supersede and the usage bump run in the request's tenant (core's approve ran the supersede in `default` when the request had none).
 - **The workers.** `init` starts the sleep-time sweeps when they are switched on, `destroy` stops them and aborts the model call they wait for; never two sweeps at once. The suggestions are queued in process memory, in the same module graph the review routes read, so a suggestion queued by a sweep is listed by `consolidation/pending`; a plugin reload (or a restart) empties the queue, which the next sweep refills. The queue is per process: the stdio MCP server loads plugins in a process of its own and would run its own worker if the env switch is set there.
-- **Not here yet.** The pages (`/memory`, `/memory/consolidation`) and the `Tiers` menu row stay in arra, and read this plugin's API. arra's `/api/docs/json` does not list plugin routes.
+- **Pages.** `/memory` (recall, stats, memory health) and `/memory/consolidation` (the review queue) are one bundle, `memory.page.mjs` with `memory.page.css`, built from `page/` by `bun build.ts` and committed (an install runs no build); `tests/bundle.test.ts` fails when they are stale. The `Tiers` menu row (section `memory`, order 60) comes with the plugin. arra's `/api/docs/json` does not list plugin routes.
 
 ## Development
 
@@ -69,6 +69,7 @@ git clone https://github.com/Soul-Brews-Studio/arra-memory-tiers && cd arra-memo
 just test       # bun test --isolate tests/  (temp databases only; arra's real database is never opened)
 just check      # parse every server file, validate plugin.json and the journal
 just install    # copy this checkout to ~/.arra/plugins/memory-tiers
+bun install && bun build.ts   # rebuild memory.page.mjs and .css from page/ (commit both)
 ```
 
 The loader, guard and confidence-parity tests run arra's own loader and host and need an arra checkout: `ARRA_CORE_DIR=/path/to/arra-oracle-v3 just test` (they skip without one). Files stay at 250 lines or fewer. Test doubles: `tests/fake-host.ts` (a `ctx.host` over a bun:sqlite database that refuses what arra's host refuses), `tests/replay-ports.ts` (core's recorded answers for entity signals and supersede). Server side: `index.ts`; handlers `mt-handlers.ts`, `mt-review.ts`; store `mt-store.ts`; scoring `mt-confidence.ts`, `mt-rank.ts`, `mt-salience.ts`, `mt-rerank.ts`; search `mt-fanout.ts`, `mt-vector.ts`, `mt-search.ts`; review `mt-consolidation.ts`, `mt-plan.ts`, `mt-queue.ts`; workers `mt-worker.ts` (init, destroy, GET /worker), `mt-sleep.ts`, `mt-sleep-llm.ts`, `mt-sleep-shared.ts`; the host: ports `mt-host.ts`, database `mt-db.ts`. SDK types: `plugin-sdk.d.ts` (copied from arra's `docs/sdk/`).
